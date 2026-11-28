@@ -4,3 +4,15 @@ build/
 *.d
 *.map
 __pycache__/
+
+# jamais de donnees de jeux dans le depot
+*.gwld
+*.gwlp
+*.gwli
+*.m2v
+*.ogg
+*.mp4
+*.wad
+*.zip
+*.chd
+gwld_output/

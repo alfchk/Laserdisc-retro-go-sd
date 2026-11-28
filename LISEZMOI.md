@@ -1,64 +1,78 @@
-# Core Laserdisc pour Game & Watch Retro-Go SD (v2.0.0-rc1-test)
+# Core Laserdisc pour Game & Watch Retro-Go SD
 
-Ce dossier est un projet de core séparé, basé sur le modèle officiel
-`retro-go-sd-templates`. Il produit **`laserdisc.bin`**, à copier dans
-`/cores/` sur la carte SD.
+> **Projet en cours.** Beaucoup de jeux tournent déjà, certains ont encore des défauts connus,
+> et quelques-uns ne sont pas encore émulés. Voir le tableau détaillé dans le [README](README.md#game-status).
+>
+> *English version: [README.md](README.md)*
 
-## Le firmware n'a pas besoin d'être modifié
+Un core dynamique pour [Game & Watch Retro-Go SD](https://github.com/sylverb/game-and-watch-retro-go-sd)
+qui fait tourner les **jeux d'arcade laserdisc** sur la Game & Watch de Nintendo (STM32H7B0) :
 
-Dans la v2.0, les cores ne sont plus intégrés au firmware. Au démarrage, le
-firmware lit chaque fichier `/cores/*.bin` et crée un onglet dans le menu à
-partir des informations rangées dans le core :
+- **Jeux vidéo seule** (Dragon's Lair, Space Ace…) pilotés par la logique d'origine du jeu.
+- **Cartes d'arcade à ROM** : le programme d'origine tourne sur un processeur émulé
+  (Z80, 6502, 6809, 8086/8088), avec l'incrustation graphique, les puces sonores et le lecteur laserdisc.
+- **Jeux Singe** (scripts Lua + vidéo) : jeux American Laser Games (Mad Dog McCree, Crime Patrol…),
+  portages Singe et jeux fanmade du dépôt [hypseus_singe_data](https://github.com/DirtBagXon/hypseus_singe_data).
 
-- nom de l'onglet : **Laserdisc**
-- dossier des jeux : **/roms/laserdisc/**
-- extension : **.gwld**
+Les vidéos sont réencodées sur PC en 320×240 / 24 i/s avec `tools/gwld_tool.py`, en un seul fichier
+`.gwld` par jeu. **Aucune ROM ni aucune vidéo n'est fournie** : il faut posséder ses propres copies des jeux.
 
-Utilise donc le firmware officiel de la release v2.0.0-rc1-test
-(`retro-go_update.bin`), sans modification.
+---
 
-## Compiler (sous Windows)
+## Installation
 
-### Avec Docker (le plus simple)
+1. Utilisez le firmware Retro-Go SD **v2.0 ou plus récent** (cores dynamiques, firmware non modifié).
+2. Copiez `laserdisc.bin` dans `/cores/` sur la carte SD. Le menu affiche un onglet **Laserdisc**
+   qui liste `/roms/laserdisc/*.gwld`.
+3. Préparez vos jeux avec les outils : voir **[docs/NOTICE_FR.md](docs/NOTICE_FR.md)**.
 
-1. Installe Docker Desktop.
-2. Dans PowerShell, va dans ce dossier puis lance :
-   ```
-   make docker
-   ```
-   (Si `make` n'existe pas sous Windows, ouvre un terminal WSL/Ubuntu dans ce
-   dossier et lance la même commande.)
-3. Le fichier `laserdisc.bin` apparaît dans ce dossier.
-
-### Avec le compilateur ARM installé (WSL/Ubuntu)
-
-```
-sudo apt install gcc-arm-none-eabi make python3-pil
-make
-```
-
-## Carte SD
+Organisation de la carte SD :
 
 ```
 /cores/laserdisc.bin
-/roms/laserdisc/Dragon's Lair.gwld   (+ .txt, + .gwli, + .gwls facultatif)
-/bios/laserdisc/<identifiant>/      (ROM ou scripts Singe, pour plus tard)
+/roms/laserdisc/Titre.gwld      vidéo convertie
+/roms/laserdisc/Titre.gwli      index des clips
+/roms/laserdisc/Titre.txt       identifiant du jeu
+/roms/laserdisc/Titre.gwlp      paquet Singe (jeux Singe seulement)
+/bios/laserdisc/<id>/           ROMs des jeux d'arcade à ROM
+/covers/laserdisc/Titre.img     jaquette du menu (facultatif)
 ```
 
-- `.txt` : identifiant du jeu (indispensable)
-- `.gwli` : index des clips (sinon : 1 image disque = 1 image)
-- `.gwls` : fichier de scènes (mode jeu façon DirkSimple). Sans lui, le core
-  démarre en mode libre (lecteur avec affichage du temps et de l'image disque).
+Les fichiers `laserdisc.bin` compilés sont publiés dans les **Releases** du dépôt quand ils sont disponibles.
 
-## Commandes
+---
 
-Mode libre : A lecture/pause, Gauche/Droite ±10 s, Haut/Bas ±1 min,
-B (en pause) image suivante.
+## Outils (`tools/`)
 
-Mode jeu (.gwls) : GAME pour jouer, croix pour les directions, A ou B épée.
+| Fichier | Rôle |
+|---|---|
+| `gwld_tool.py` | convertit les vidéos en `.gwld`, fabrique les paquets Singe (`.gwlp`), les jaquettes, répare, liste les jeux connus |
+| `luabc.py` | lecture/écriture du bytecode Lua 5.1, pour les jeux Singe compilés |
+| `luac_gw.exe` | compilateur Lua pour Windows, identique au Lua de la console (source : `host/luac_gw.c`) |
 
-## Ce qui n'a pas été vérifié
+Il faut Python 3 et ffmpeg/ffprobe dans le PATH ; en option `pip install pillow fonttools`.
+Notice complète : [docs/NOTICE_FR.md](docs/NOTICE_FR.md) · [docs/NOTICE_EN.md](docs/NOTICE_EN.md)
 
-Le code a été vérifié avec les en-têtes du SDK, mais n'a pas encore été
-compilé avec le compilateur ARM ni testé sur la console. Si la compilation
-signale une erreur, envoie-la telle quelle.
+---
+
+## Compilation
+
+Avec l'image Docker de Retro-Go SD :
+
+```
+docker run --rm -v "%cd%:/opt/workdir" -w /opt/workdir sylverb/retro-go-sd-builder:v1.5 make -j4 PROJECT_KIND=core
+```
+
+(ou `make docker`, ou `make` avec `arm-none-eabi-gcc` installé). Le résultat est `laserdisc.bin`.
+
+---
+
+## Crédits et licences
+
+- Auteur : **alfchk**.
+- Basé sur le modèle de core/homebrew Retro-Go SD (MIT) et sur
+  [Game & Watch Retro-Go SD](https://github.com/sylverb/game-and-watch-retro-go-sd) de sylverb.
+- Code tiers inclus : Lua 5.1 (MIT), cœur Z80 de Nicolas Allemand (MIT, `src/rom/LICENSE.z80`),
+  stb_truetype (domaine public), allocateur TLSF de Matthew Conte (BSD).
+- Hypseus Singe et MAME ont servi uniquement de **référence de comportement** ; aucun code n'en a été copié.
+- Les jeux, ROMs et vidéos appartiennent à leurs propriétaires et ne sont pas distribués ici.
