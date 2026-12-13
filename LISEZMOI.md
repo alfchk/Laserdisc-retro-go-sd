@@ -53,26 +53,9 @@ Notice complète : [docs/NOTICE_FR.md](docs/NOTICE_FR.md) · [docs/NOTICE_EN.md]
 
 ---
 
-## Jeux compatibles, par système
+## État des jeux
 
-**88 jeux** sont jouables :
-
-- **Cinematronics** (6): Dragons Lair, Dragons Lair (Enhancement v1.1), Dragons Lair (Enhancement v2.0), Dragons Lair (Enhancement v2.1), Space Ace, Space Ace (Enhancement)
-- **Leland** (2): Dragons Lair II - Time Warp, Space Ace 91
-- **Sega** (4): Astron Belt, Galaxy Ranger, GP World, Star Blazer
-- **Data East** (3): Begas Battle, Cobra Command, Road Blaster
-- **Konami** (1): Badlands
-- **Funai** (2): Eshs Aurunmilla, Interstellar
-- **Universal** (1): Super Don Quix-ote
-- **Stern** (1): Cliff Hanger
-- **Gottlieb / Mylstar** (2): M.A.C.H. 3, Us vs. Them
-- **Atari** (1): Firefox
-- **Simutrek** (1): Cube Quest
-- **RDI Video Systems** (1): Thayers Quest
-- **Singe (jeux d'arcade et portages)** (20): Chantzes Stone, Cops, Crime Patrol, Crime Patrol 2 - Drug Wars, Fast Draw Showdown, Freedom Fighter, Gallaghers Gallery, Mad Dog II The Lost Gold, Mad Dog McCree, Marbella Vice, Ninja Hayate, Platoon, Space Battleship Yamato, Space Pirates, The Last Bounty Hunter, Tierras Salvajes, Time Gal, Time Traveler, Triad Stone, Who Shot Johnny Rock
-- **Singe (jeux fanmade)** (43): A Nightmare on Elm Street, Altered Carbon, Arcade Xperience Vol.1, Arcade Xperience Vol.2, Arcade Xperience Vol.3, Asterix, Astro Boy, BD13, Cliff Hanger HD (Singe), Cracke, Daitarn 3, Danmachi, Dragon Trainer, Dragons Lair Classic, Dragons Lair Enhanced (Singe), Dragons Lair II Enhanced, Dragons Lair TV, FBC, Fire and Ice, Friday the 13th, Future Boy Conan, Johnny Rock Noir, Mazinga, Minesweeper, Oeil pour Oeil, Princess Mononoke, Puss in Boots, Rick, Roller Coaster, Samurai Jack, Scrat, Sonic the Hedgehog (1996), Space Ace Enhanced (Singe), Space Rocks, Starship Troopers, Sucker Punch, Sugar Rush, Survival, The Secret of NIMH, Titan A.E., Tron, Typing MD2, Venus Wars
-
-Le tableau détaillé (identifiants, notes, jeux non pris en charge) est dans le [README.md](README.md#compatible-games-by-system) (en anglais). Les jeux VHS (Action Max, Captain Power, Video Driver) sont lus par le [core VHS](https://github.com/alfchk/Actionmax-retro-go-sd), séparé.
+**88 jeux** sont jouables. Le tableau complet de tous les jeux laserdisc répertoriés (identifiants, notes, jeux non émulés) est dans le [README.md](README.md#game-status) (en anglais). Les jeux VHS (Action Max, Captain Power, Video Driver) sont lus par le [core VHS](https://github.com/alfchk/Actionmax-retro-go-sd), séparé.
 
 ---
 
