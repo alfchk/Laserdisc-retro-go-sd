@@ -60,12 +60,14 @@ All laserdisc games listed by `gwld_tool.py` (`--list`). **ID** = identifier use
 `partial` = incomplete, `?` = unknown.
 
 Status:
-- **Playable**: the game can be played with this core (88 games; known limits in the notes).
+- **Playable**: the game can be played with this core (45 games; known limits in the notes).
 - **Not emulated**: dumped, but this core does not emulate the hardware (the video can still be watched).
 - **Video only**: no emulator exists. **Not dumped**: prototype or disc never found.
 
 Only laserdisc games are listed: VHS games (Action Max, Captain Power, Video Driver) are played by the separate
-[VHS core](https://github.com/alfchk/Actionmax-retro-go-sd). Fan-made Singe games are at the bottom of the table.
+[VHS core](https://github.com/alfchk/Actionmax-retro-go-sd).
+
+**Fan-made games: normally playable.**
 
 | Game | ID | Year | Manufacturer | Hardware / type | Dump | Status | Notes |
 |---|---|---|---|---|---|---|---|
@@ -145,49 +147,6 @@ Only laserdisc games are listed: VHS games (Action Max, Captain Power, Video Dri
 | Zorton Brothers | zorton | 1993 | Web Picmatic | Picmatic | ? | Not emulated |  |
 | Chantzes Stone | chantze | 1985 | unreleased arcade prototype (Cashing Stone) | Singe | yes | Playable |  |
 | Triad Stone | triad | 1995 | Pioneer LaserActive MegaLD (also Strahl, 3DO/Saturn) | Singe | yes | Playable |  |
-| Dragons Lair Enhanced (Singe) | dle_singe |  | Singe homebrew | Singe homebrew | yes | Playable |  |
-| Space Ace Enhanced (Singe) | sae_singe |  | Singe homebrew | Singe homebrew | yes | Playable |  |
-| Dragons Lair II Enhanced | dl2e |  | Singe homebrew | Singe homebrew | yes | Playable |  |
-| Dragons Lair TV | dltv |  | Singe homebrew | Singe homebrew | yes | Playable |  |
-| Dragons Lair Classic | dlclassic |  | Singe homebrew | Singe homebrew | yes | Playable |  |
-| Cliff Hanger HD (Singe) | cliff_singe |  | Singe homebrew | Singe homebrew | yes | Playable |  |
-| Altered Carbon | altered_carbon |  | Singe homebrew | Singe homebrew | yes | Playable |  |
-| Arcade Xperience Vol.1 | arcadex1 |  | Singe homebrew | Singe homebrew | yes | Playable |  |
-| Arcade Xperience Vol.2 | arcadex2 |  | Singe homebrew | Singe homebrew | yes | Playable |  |
-| Arcade Xperience Vol.3 | arcadex3 |  | Singe homebrew | Singe homebrew | yes | Playable |  |
-| Asterix | asterix |  | Singe homebrew | Singe homebrew | yes | Playable |  |
-| Astro Boy | astroboy |  | Singe homebrew | Singe homebrew | yes | Playable |  |
-| Daitarn 3 | daitarn |  | Singe homebrew | Singe homebrew | yes | Playable |  |
-| Danmachi | danmachi |  | Singe homebrew | Singe homebrew | yes | Playable |  |
-| Dragon Trainer | dragontrainer |  | Singe homebrew | Singe homebrew | yes | Playable |  |
-| Friday the 13th | friday13 |  | Singe homebrew | Singe homebrew | yes | Playable |  |
-| Fire and Ice | fireandice |  | Singe homebrew | Singe homebrew | yes | Playable |  |
-| A Nightmare on Elm Street | elmstreet |  | Singe homebrew | Singe homebrew | yes | Playable |  |
-| Princess Mononoke | mononoke |  | Singe homebrew | Singe homebrew | yes | Playable |  |
-| Oeil pour Oeil | oeil |  | Singe homebrew | Singe homebrew | yes | Playable |  |
-| Puss in Boots | pussinboots |  | Singe homebrew | Singe homebrew | yes | Playable |  |
-| Samurai Jack | samuraijack |  | Singe homebrew | Singe homebrew | yes | Playable |  |
-| The Secret of NIMH | secretofnimh |  | Singe homebrew | Singe homebrew | yes | Playable |  |
-| Sonic the Hedgehog (1996) | sonic1996 |  | Singe homebrew | Singe homebrew | yes | Playable |  |
-| Starship Troopers | starshiptroopers |  | Singe homebrew | Singe homebrew | yes | Playable |  |
-| Sucker Punch | suckerpunch |  | Singe homebrew | Singe homebrew | yes | Playable |  |
-| Sugar Rush | sugarrush |  | Singe homebrew | Singe homebrew | yes | Playable |  |
-| Titan A.E. | titanae |  | Singe homebrew | Singe homebrew | yes | Playable |  |
-| Tron | tron |  | Singe homebrew | Singe homebrew | yes | Playable |  |
-| Venus Wars | venuswars |  | Singe homebrew | Singe homebrew | yes | Playable |  |
-| Johnny Rock Noir | johnnyrocknoir |  | Singe homebrew | Singe homebrew | yes | Playable |  |
-| Future Boy Conan | conan |  | Singe homebrew | Singe homebrew | yes | Playable |  |
-| BD13 | bd13 |  | Singe homebrew (Kimmy) | Singe homebrew | yes | Playable |  |
-| FBC | fbc |  | Singe homebrew (Kimmy) | Singe homebrew | yes | Playable |  |
-| Mazinga | mazinga |  | Singe homebrew (Kimmy) | Singe homebrew | yes | Playable |  |
-| Cracke | cracke |  | Singe homebrew | Singe homebrew | yes | Playable |  |
-| Scrat | scrat |  | Singe homebrew | Singe homebrew | yes | Playable |  |
-| Roller Coaster | rollercoaster |  | Singe homebrew (non-QTE) | Singe homebrew | yes | Playable |  |
-| Survival | survival |  | Singe homebrew (non-QTE) | Singe homebrew | yes | Playable |  |
-| Rick | rick |  | Singe homebrew (non-QTE) | Singe homebrew | yes | Playable |  |
-| Space Rocks | spacerocks |  | Singe homebrew (non-QTE) | Singe homebrew | yes | Playable |  |
-| Typing MD2 | typingmd2 |  | Singe homebrew (non-QTE) | Singe homebrew | yes | Playable |  |
-| Minesweeper | minesweeper |  | Singe homebrew (non-QTE) | Singe homebrew | yes | Playable |  |
 
 ---
 

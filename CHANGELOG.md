@@ -4,7 +4,7 @@
 
 First public release of the laserdisc core for Game & Watch Retro-Go SD.
 
-- 88 playable games (full table in the README).
+- 45 playable games (full table in the README); fan-made games: normally playable.
 - Emulated CPUs: Z80, 6502, 6809, 8086/8088, 68000 and the Cube Quest bit-slice processors.
 - Laserdisc players: Pioneer PR-7820, LD-V1000, PR-8210, Sony LDP-1450, Philips VP-931.
 - Singe engine (Lua 5.1) with light-gun support on the D-pad.

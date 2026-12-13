@@ -55,7 +55,7 @@ Notice complète : [docs/NOTICE_FR.md](docs/NOTICE_FR.md) · [docs/NOTICE_EN.md]
 
 ## État des jeux
 
-**88 jeux** sont jouables. Le tableau complet de tous les jeux laserdisc répertoriés (identifiants, notes, jeux non émulés) est dans le [README.md](README.md#game-status) (en anglais). Les jeux VHS (Action Max, Captain Power, Video Driver) sont lus par le [core VHS](https://github.com/alfchk/Actionmax-retro-go-sd), séparé.
+**45 jeux** sont jouables, plus les jeux Singe fan-made (normalement jouables). Le tableau complet de tous les jeux laserdisc répertoriés (identifiants, notes, jeux non émulés) est dans le [README.md](README.md#game-status) (en anglais). Les jeux VHS (Action Max, Captain Power, Video Driver) sont lus par le [core VHS](https://github.com/alfchk/Actionmax-retro-go-sd), séparé.
 
 ---
 
