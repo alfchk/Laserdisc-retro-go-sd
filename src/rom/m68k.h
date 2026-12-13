@@ -18,6 +18,7 @@ typedef struct m68k {
     void     (*wr8)(void *u, uint32_t a, uint8_t v);
     void     (*wr16)(void *u, uint32_t a, uint16_t v);
     void     *user;
+    const uint8_t *rom; uint32_t rom_size;     /* lecture directe du programme (0 = aucune) */
 } m68k;
 
 void     m68k_reset(m68k *c);

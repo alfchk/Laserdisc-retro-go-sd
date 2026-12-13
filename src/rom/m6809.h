@@ -13,6 +13,8 @@ typedef struct m6809 {
     uint8_t (*read)(void *u, uint16_t a);
     void    (*write)(void *u, uint16_t a, uint8_t v);
     void    *userdata;
+    uint8_t *mem;                      /* acces directs (0 = aucun) : lecture a < rd_lo ou a >= rd_hi, ecriture a < wr_lo */
+    uint16_t rd_lo, rd_hi, wr_lo;
 } m6809;
 
 enum { M09_E = 0x80, M09_F = 0x40, M09_H = 0x20, M09_I = 0x10, M09_N = 0x08, M09_Z = 0x04, M09_V = 0x02, M09_C = 0x01 };

@@ -21,6 +21,7 @@ void        rom_input(int ri, bool down);
 void        rom_run_tick(uint32_t out_fps_milli);  /* emule 1 image d'affichage */
 int32_t     rom_disc_frame(void);
 bool        rom_disc_audio_on(void);               /* disque en lecture et son actif */
+bool        rom_disc_blank(void);                  /* lecteur pas encore lance (mise sous tension) : ecran noir */
 void        rom_mix(int16_t *buf, int n, int rate);  /* ajoute le son AY-3-8910 */
 void        rom_draw_scores(void (*text)(int x, int y, const char *s, uint16_t c));
 void        rom_toggle_scores(void);
@@ -42,9 +43,19 @@ void        brd_input(int ri, bool down);
 void        brd_run_tick(uint32_t out_fps_milli);
 int32_t     brd_disc_frame(void);
 uint32_t    brd_disc_fps(void);
+bool        brd_disc_fast(void);
+uint8_t     brd_overlay_slow(void);
+int         rom_disc_lane(void);       /* Cube Quest : video lue une image sur deux (+2 / -2), sinon 0 */
+bool        rom_music(void);           /* Cube Quest en partie, disque muet : musique */
+void        brd_load(uint32_t cyc, uint32_t t0);       /* temps de lecture de la video (Cube Quest : le calcul 3D prend le reste) */
+bool        rom_disc_fast(void);
+uint8_t     rom_overlay_slow(void);   /* superposition longue : duree du tour (ms) au-dela de laquelle on ne dessine plus ; 0 = sans */
 bool        brd_disc_audio_on(void);
 uint16_t    brd_debug_pc(void);
 void        brd_mix(int16_t *buf, int n, int rate);
 void        brd_draw_overlay(uint16_t *fb);
+void        brd_suspend(void);
+void        brd_resume(void);
 void        brd_draw_text(void (*text)(int x, int y, const char *s, uint16_t c));   /* textes (Thayer's Quest) */
+bool        brd_text_transparent(void);   /* textes sans fond (Dragon's Lair II) */
 #endif

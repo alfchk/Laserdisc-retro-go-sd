@@ -30,11 +30,18 @@ SECTIONS
   /* ------------------------------------------------------------------ */
   .core_itcm __ITCM_CORE_START__ :
   {
+    *rom_lair.o(.text*)
+    *psg.o(.text*)
+    /* code des jeux a ROM uniquement : rendu comme memoire aux jeux Singe (arena_reclaim, main.c) */
+    . = ALIGN(32);
+    __RECLAIM_ITCM_START__ = .;
     *z80.o(.text*)
     *m6502.o(.text*)
     *i86.o(.text*)
-    *psg.o(.text*)
-    *rom_lair.o(.text*)
+    *m6809.o(.text*)
+    *rom_boards.o(.text.ffhot)    /* Firefox : acces memoire et dessin */
+    . = ALIGN(32);
+    __RECLAIM_ITCM_END__ = .;
     *lvm.o(.text*)                /* machine virtuelle Lua (jeux Singe) */
     . = ALIGN(4);
   } >ITCM :itcm
@@ -50,7 +57,19 @@ SECTIONS
     /* ABI bake-ins for pack_core.py (KEEP: otherwise --gc-sections drops). */
     KEEP(*(.gw_core_bridge_probe))
 
-    . = ALIGN(4);
+    . = ALIGN(32);
+    __RECLAIM_RAM_START__ = .;
+    *m68k.o(.text* .rodata*)
+    . = ALIGN(32);
+    __CUBEQ_CODE_START__ = .;       /* copie en ITCM au lancement de Cube Quest (cubeqst.c) : code relatif, sans appel externe */
+    *cubeq.o(.text* .rodata*)
+    __CUBEQ_CODE_END__ = .;
+    *cubeqst.o(.text* .rodata*)
+    *ssi263.o(.text* .rodata*)
+    *tms5220.o(.text* .rodata*)
+    *tqvoice.o(.text* .rodata*)
+    . = ALIGN(32);
+    __RECLAIM_RAM_END__ = .;
     *(.text*)
     *(.rodata*)
     *(.glue_7)

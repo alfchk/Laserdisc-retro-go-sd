@@ -100,7 +100,9 @@ void sn_mix(sn_t *s, int16_t *buf, int n, int rate, int gain)
             uint32_t per = s->per[c] ? s->per[c] : 1;
             s->cnt[c] += step;
             while (s->cnt[c] >= (per << 8)) { s->cnt[c] -= per << 8; s->out[c] ^= 1; }
-            if (per > 1) acc += s->out[c] ? vt[s->vol[c]] : -vt[s->vol[c]];
+            /* frequence au-dela de la moitie de l'echantillonnage : inaudible sur la puce, mais repliee ici
+               en sifflement aigu -> silence */
+            if (per > 1 && (per << 9) >= step) acc += s->out[c] ? vt[s->vol[c]] : -vt[s->vol[c]];
         }
         uint32_t np = (s->per[3] & 3) == 3 ? (s->per[2] ? s->per[2] : 1) : (16u << (s->per[3] & 3));
         s->cnt[3] += step;
@@ -150,6 +152,7 @@ static uint32_t pk_period(const pokey_t *p, int c)
 }
 void pokey_mix(pokey_t *p, int16_t *buf, int n, int rate, int gain)
 {
+    if (!((p->audc[0] | p->audc[1] | p->audc[2] | p->audc[3]) & 15) && !p->dc_x && p->dc_y > -64 && p->dc_y < 64) return;   /* muette */
     const uint32_t step = (uint32_t)(((uint64_t)p->clock << 8) / (uint32_t)rate);
     uint32_t per[4];
     for (int c = 0; c < 4; c++) per[c] = pk_period(p, c) << 8;

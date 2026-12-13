@@ -30,6 +30,16 @@ Dans les exemples, <SD> est la lettre de la carte SD sur le PC (par exemple E:).
    dans gwld_output/ ou a cote du .gwld (--gwld <fichier.gwld>).
    Le titre doit etre le nom du .gwld (sans l'extension).
    Options : --script <fichier.singe> (ex. Triad_HD.singe pour Triad Stone)
+   AUTOMATIQUE : si un dossier "singe_data" (copie du depot GitHub
+   DirtBagXon/hypseus_singe_data, ~200 jeux, zips de 00-zip-roms decompresses
+   au 1er usage dans singe_data/_unzipped) est a cote de l'outil, la conversion
+   (1) fabrique toute seule le .gwlp de chaque jeu Singe reconnu (identifiant,
+   nom du framefile ou noms des videos). Jeux deja convertis :
+       python gwld_tool.py --singe-auto <SD>\\roms\\laserdisc   [--force]
+   -> .gwlp manquants dans gwld_output/ (a copier a cote des .gwld).
+   Les deux completent aussi la video : les clips en plus que cite le framefile du
+   script (ex. spacepirates-extra.m2v des paquets MP, ecran d'accueil) sont pris dans
+   singe_data et ajoutes a la conversion, ou a la fin d'un .gwld deja fait (+ .gwli).
 
 3) CADENCE - pour des .gwld deja faits dont on n'a plus les videos :
        python gwld_tool.py --cadence <SD>\\roms\\laserdisc
@@ -51,6 +61,13 @@ Dans les exemples, <SD> est la lettre de la carte SD sur le PC (par exemple E:).
    recompresse en 320x240 4:2:0 les images que la console refuse (ecran bleu),
    garde le son et l'ordre des images. Aussi propose a la fin d'une conversion.
 
+7b) VOIX D'UNE AUTRE LANGUE (doublages francais, quebecois... : un dossier de .ogg par jeu,
+   au nom des clips de la version CD-ROM : a_intro.ogg, b_astart.ogg ...) :
+       python gwld_tool.py --voices <dossier des voix> <SD>\\roms\\laserdisc
+   -> gwld_output\\<Titre> (FR).gwld (+ .gwli .gwlp .txt) : meme video, son remplace clip par clip
+   (langue d'apres le nom du dossier : francais -> FR, canadien/quebec -> FR-CA). Les clips qu'on
+   ne sait pas placer surement gardent le son d'origine (liste a l'ecran).
+
 7) EXTRAIRE UN MORCEAU D'UN .gwld EN .mp4 (pour le regarder sur PC) :
        python gwld_tool.py --extract "<SD>\\roms\\laserdisc\\Road Blaster.gwld" 300 60
    (a partir de 300 s, pendant 60 s ; par defaut : les 2 premieres minutes)
@@ -61,6 +78,8 @@ Optionnel : Pillow et fontTools (pip install pillow fonttools) ; luabc.py et lua
 a cote de ce fichier pour les paquets Singe.
 """
 import hashlib, lzma, os, re, shutil, struct, subprocess, sys, zlib
+if os.path.dirname(os.path.abspath(__file__)) not in sys.path:      # luabc.py est a cote de l outil
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 OUT_DIR = "gwld_output"
 OUT_FPS = 24
@@ -71,7 +90,7 @@ TMP_DIR = os.path.join(OUT_DIR, "_temp")      # fichiers de travail, supprimes a
 T_FRAMES = os.path.join(TMP_DIR, "frames")
 T_CLIP = os.path.join(TMP_DIR, "clip")
 T_AUDIO = os.path.join(TMP_DIR, "audio.raw")
-SKIP_DIRS = (OUT_DIR, "temp_frames", "temp_clip")
+SKIP_DIRS = (OUT_DIR, "temp_frames", "temp_clip", "_scripts")
 
 # identifiant -> (identifiant ecrit dans le .txt, titre)
 KNOWN = {
@@ -142,46 +161,47 @@ CATALOG = [
     ("ace", "Space Ace", 1983, "Cinematronics", "core", "yes", "ace_a ace_a2 spaceace spaceacea spaceacea2"),
     ("aceeuro", "Space Ace (Atari Europe)", 1984, "Atari / Cinematronics", "daphne", "yes", "spaceaceeuro"),
     ("sae", "Space Ace (Enhancement)", 2005, "Dave Hallock (hack)", "core", "yes", ""),
-    ("ace91", "Space Ace 91", 1991, "Leland", "daphne", "yes", "ace91_euro"),
-    ("lair2", "Dragons Lair II - Time Warp", 1991, "Leland", "daphne", "yes", "lair2_211 lair2_300 lair2_314 lair2_315 lair2_316_euro lair2_318 lair2_319_euro lair2_319_span"),
+    ("ace91", "Space Ace 91", 1991, "Leland", "core", "yes", "ace91_euro"),
+    ("lair2", "Dragons Lair II - Time Warp", 1991, "Leland", "core", "yes", "lair2_211 lair2_300 lair2_314 lair2_315 lair2_316_euro lair2_318 lair2_319_euro lair2_319_span"),
     # --- arcade : Sega ---
-    ("astron", "Astron Belt", 1983, "Sega", "daphne", "yes", "astronp"),
-    ("galaxy", "Galaxy Ranger", 1983, "Bally Midway / Sega", "daphne", "yes", "galaxyp galaxyr galaxyrp"),
-    ("blazer", "Star Blazer", 1983, "Sega", "daphne", "yes", "sblazerp"),
-    ("gpworld", "GP World", 1984, "Sega", "daphne", "yes", ""),
+    ("astron", "Astron Belt", 1983, "Sega", "core", "yes", "astronp"),
+    ("galaxy", "Galaxy Ranger", 1983, "Bally Midway / Sega", "core", "yes", "galaxyp galaxyr galaxyrp"),
+    ("blazer", "Star Blazer", 1983, "Sega", "core", "yes", "sblazerp"),
+    ("gpworld", "GP World", 1984, "Sega", "core", "yes", ""),
     ("albegas", "Albegas / Cybernaut", 1983, "Sega", "lost", "?", "cybernaut"),
     ("timetrav", "Time Traveler", 1991, "Virtual Image / Sega", "singe", "yes", "timetraveler timetrv timetrv2"),
     # --- arcade : Data East ---
-    ("bega", "Begas Battle", 1983, "Data East", "daphne", "yes", "begar1 begas begas1"),
-    ("cobra", "Cobra Command", 1984, "Data East", "daphne", "yes", "cobraab cobraconv cobram3 cobraa cobraseg cobram3a"),
+    ("bega", "Begas Battle", 1983, "Data East", "core", "yes", "begar1 begas begas1"),
+    ("cobra", "Cobra Command", 1984, "Data East", "core", "yes", "cobraab cobraconv cobram3 cobraa cobraseg cobram3a"),
     ("thunderstorm", "Thunder Storm", 1984, "Data East", "video", "?", "tstorm"),
-    ("roadblaster", "Road Blaster", 1985, "Data East", "daphne", "yes", "rb roadblst roadavenger rblaster"),
+    ("roadblaster", "Road Blaster", 1985, "Data East", "core", "yes", "rb roadblst roadavenger rblaster"),
     ("genmataisen", "Genma Taisen", 1983, "Data East", "lost", "?", "genma"),
     # --- arcade : Konami, Taito, Funai, Universal ---
-    ("badlands", "Badlands", 1984, "Konami", "daphne", "yes", "badlandp kbadlands kbadlandsh"),
+    ("badlands", "Badlands", 1984, "Konami", "core", "yes", "badlandp kbadlands kbadlandsh"),
+    ("mjscramble", "Michael Jackson in Scramble Training", 1993, "Sega (AS-1)", "video", "?", "as1 as1a as1b as1c"),
     ("maxmile", "Max Mile", 1984, "Konami", "lost", "?", ""),
     ("lgp", "Laser Grand Prix", 1983, "Taito", "daphne", "partial", "lasergp lgpalt"),
     ("cosmoscircuit", "Cosmos Circuit", 1984, "Taito", "lost", "?", ""),
     ("hayate", "Ninja Hayate", 1984, "Taito", "singe", "yes", "nhayate hayate-hd hayatepsx"),
     ("timegal", "Time Gal", 1985, "Taito", "singe", "yes", ""),
     ("starblazers", "Space Battleship Yamato", 1985, "Taito", "singe", "yes", "yamato"),
-    ("esh", "Eshs Aurunmilla", 1984, "Funai / Gakken", "daphne", "yes", "eshalt eshalt2 eshfix7 aurunmilla esh_aurunmilla esha eshb"),
-    ("interstellar", "Interstellar", 1983, "Funai", "daphne", "yes", "inter istellar"),
-    ("sdq", "Super Don Quix-ote", 1984, "Universal", "daphne", "yes", "superdon sdqshort sdqshortalt superdq super_don_quix-ote superdqs superdqa"),
+    ("esh", "Eshs Aurunmilla", 1984, "Funai / Gakken", "core", "yes", "eshalt eshalt2 eshfix7 aurunmilla esh_aurunmilla esha eshb"),
+    ("interstellar", "Interstellar", 1983, "Funai", "core", "yes", "inter istellar"),
+    ("sdq", "Super Don Quix-ote", 1984, "Universal", "core", "yes", "superdon sdqshort sdqshortalt superdq super_don_quix-ote superdqs superdqa"),
     ("topgear", "Top Gear", 1984, "Universal", "lost", "?", "topgear2"),
     ("captainzapp", "Captain Zapp", 1985, "Universal", "lost", "?", ""),
     # --- arcade : Stern, Mylstar, Williams, Atari, Simutrek, autres ---
-    ("cliff", "Cliff Hanger", 1983, "Stern", "daphne", "yes", "cliffalt cliffalt2 cliff_ox cliffhanger cliffhgr cliffhgra cliffhgra2"),
+    ("cliff", "Cliff Hanger", 1983, "Stern", "core", "yes", "cliffalt cliffalt2 cliff_ox cliffhanger cliffhgr cliffhgra cliffhgra2"),
     ("gtg", "Goal to Go", 1983, "Stern", "daphne", "partial", "goaltogo"),
     ("goldmedal", "Gold Medal with Bruce Jenner", 1984, "Stern", "lost", "?", ""),
-    ("mach3", "M.A.C.H. 3", 1983, "Mylstar", "daphne", "yes", "mach3a mach3b"),
-    ("uvt", "Us vs. Them", 1984, "Mylstar", "daphne", "yes", "usvsthem"),
+    ("mach3", "M.A.C.H. 3", 1983, "Mylstar", "core", "yes", "mach3a mach3b"),
+    ("uvt", "Us vs. Them", 1984, "Mylstar", "core", "yes", "usvsthem"),
     ("starrider", "Star Rider", 1983, "Williams", "daphne", "partial", "starridr starridrp3"),
-    ("firefox", "Firefox", 1984, "Atari", "mame", "yes", "firefoxa"),
+    ("firefox", "Firefox", 1984, "Atari", "core", "yes", "firefoxa"),
     ("bsg", "Battlestar Galactica", 1984, "Atari", "lost", "?", "battlestar"),
     ("roadrunnerld", "Road Runner (laserdisc)", 1984, "Atari", "lost", "?", ""),
-    ("cubeqst", "Cube Quest", 1983, "Simutrek", "mame", "yes", "cubequest cubeqsta"),
-    ("tq", "Thayers Quest", 1984, "RDI Video Systems", "daphne", "yes", "tq_alt tq_swear thayers thayersa"),
+    ("cubeqst", "Cube Quest", 1983, "Simutrek", "core", "yes", "cubequest cubeqsta"),
+    ("tq", "Thayers Quest", 1984, "RDI Video Systems", "core", "yes", "tq_alt tq_swear thayers thayersa"),
     ("quarterh", "Quarter Horse", 1983, "Electro-Sport", "video", "?", "quarterhorse"),
     ("casinostrip", "Casino Strip", 1984, "Status Games", "video", "?", "cstrip"),
     ("nflfoot", "NFL Football", 1983, "Bally Midway", "video", "?", "nflfootball"),
@@ -225,6 +245,7 @@ CATALOG = [
     ("chantze", "Chantzes Stone", 1985, "unreleased arcade prototype (Cashing Stone)", "singe", "yes", "chantze_hd chantzehd chantze-hd strahl"),
     ("triad", "Triad Stone", 1995, "Pioneer LaserActive MegaLD (also Strahl, 3DO/Saturn)", "singe", "yes", "triad_hd triad-hd"),
     ("dle_singe", "Dragons Lair Enhanced (Singe)", 0, "Singe homebrew", "fan", "yes", "dle"),
+    ("sae_singe", "Space Ace Enhanced (Singe)", 0, "Singe homebrew", "fan", "yes", ""),
     ("dl2e", "Dragons Lair II Enhanced", 0, "Singe homebrew", "fan", "yes", ""),
     ("dltv", "Dragons Lair TV", 0, "Singe homebrew", "fan", "yes", "dl_tv"),
     ("dlclassic", "Dragons Lair Classic", 0, "Singe homebrew", "fan", "yes", "dragons_lair_classic"),
@@ -409,7 +430,39 @@ def parse_ff(p, missing=None):
     return cs
 
 
+def _has_singe_scripts(d):
+    """Scripts Singe livres dans ce dossier (.singe, ou zip contenant singe/...)."""
+    import zipfile
+    try:
+        names = os.listdir(d)
+    except OSError:
+        return False
+    if any(n.lower().endswith(".singe") for n in names):
+        return True
+    for n in names:
+        if n.lower().endswith(".zip"):
+            try:
+                with zipfile.ZipFile(os.path.join(d, n)) as z:
+                    if any(i.filename.lower().endswith(".singe") for i in z.infolist()):
+                        return True
+            except (OSError, zipfile.BadZipFile):
+                pass
+    return False
+
+
 def identify(path):
+    """(identifiant, titre). Un jeu a ROM du catalogue livre avec des scripts Singe (ex. SAe, DLe =
+    remakes Singe des Enhancement de Dragon's Lair / Space Ace) devient son entree "<id>_singe"."""
+    gid, tit = _identify(path)
+    ce = catalog_entry(gid)
+    if ce and ce[4] in ROM_KINDS and _has_singe_scripts(os.path.dirname(os.path.abspath(path))):
+        alt = CAT_BY_ID.get(ce[0] + "_singe")
+        if alt:
+            return alt[0], alt[1]
+    return gid, tit
+
+
+def _identify(path):
     """(identifiant, titre) : liste connue, sinon nom du framefile tel quel."""
     stem = os.path.splitext(os.path.basename(path))[0]
     folder = os.path.basename(os.path.dirname(os.path.abspath(path)))
@@ -417,17 +470,62 @@ def identify(path):
     for k in (stem.lower(), folder.lower()):
         if k in KNOWN:
             return KNOWN[k]
+    # noms des paquets recents (HayateHD, TimegalHD, "Ninja Hayate HD", CP2DW_HD...) : sans
+    # ponctuation ni suffixe HD / MP, et aussi par le titre du catalogue
+    parent = os.path.basename(os.path.dirname(os.path.dirname(os.path.abspath(path))))
+    for k in (stem, folder, parent):
+        hit = known_norm(k)
+        if hit:
+            return hit
     return stem, stem
 
 
+_KNOWN_NORM = None
+
+
+def known_norm(name):
+    """(id, titre) pour un nom ecrit autrement (casse, espaces, tirets, suffixe HD/MP) ; None sinon."""
+    global _KNOWN_NORM
+    if _KNOWN_NORM is None:
+        _KNOWN_NORM = {}
+        for k, v in KNOWN.items():
+            _KNOWN_NORM.setdefault(_snorm(k), v)
+        for e in CATALOG:
+            _KNOWN_NORM.setdefault(_snorm(e[1]), KNOWN.get(e[0].lower(), (e[0], e[1])))
+    k = _snorm(name)
+    for cand in (k, re.sub(r"(hd|mp|sd|psx)+$", "", k)):
+        if len(cand) >= 3 and cand in _KNOWN_NORM:
+            return _KNOWN_NORM[cand]
+    return None
+
+
 def src_fps_milli(vp):
+    """Cadence des IMAGES de la source. r_frame_rate donne 59,94 pour un MPEG-2 entrelace
+    (cadence des trames) alors que les numeros d'image du disque comptent a 29,97 :
+    on prend avg_frame_rate quand il est valable (Mad Dog II : index faux d'un facteur 2)."""
     r = subprocess.run(("ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
-                        "stream=r_frame_rate", "-of", "default=nw=1:nk=1", vp), capture_output=True, text=True)
-    try:
-        n, d = r.stdout.strip().split("/")
-        return int(round(int(n) / int(d) * 1000))
-    except Exception:
-        return 0
+                        "stream=r_frame_rate,avg_frame_rate", "-of", "default=nw=1", vp),
+                       capture_output=True, text=True)
+    rates = {}
+    for line in r.stdout.splitlines():
+        k, _, v = line.partition("=")
+        try:
+            n, d = v.strip().split("/")
+            if int(d):
+                rates[k.strip()] = int(round(int(n) / int(d) * 1000))
+        except Exception:
+            pass
+    rf, af = rates.get("r_frame_rate", 0), rates.get("avg_frame_rate", 0)
+    if af and rf and 1.9 < rf / af < 2.1:
+        return af                      # MPEG-2 entrelace : r = cadence des trames
+    if af and rf and abs(rf - af) > 100:
+        # flux MPEG-2 brut (.m2v sans duree) : avg_frame_rate est une supposition de ffprobe
+        # (Time Gal Singe 1 : avg 25 alors que le flux est a 29,97 -> index faux, comme
+        # Crime Patrol 2 / Last Bounty Hunter) : la cadence declaree du flux fait foi
+        return rf
+    if af and 10000 <= af <= 61000:
+        return af
+    return rf
 
 
 def video_size(vp):
@@ -447,9 +545,54 @@ def video_filter(vp):
     decodeur materiel de la console accepte en 320x240)."""
     w, h = video_size(vp)
     pre = ""
-    if h >= 520:                       # 524/525 lignes : image disque brute du CHD
+    if 520 <= h <= 530:                # 524/525 lignes : image disque brute du CHD
         pre = f"yadif=0,crop={w}:480:0:44,"
+    elif h and w * 3 > h * 4 * 1.15:   # video large (16:9, ex. versions HD des jeux ALG)
+        cw = active_width(vp, w, h)
+        box = active_box(vp, w, h)
+        if box:                        # image entouree de noir des 4 cotes (Cops : place du cadre d'Hypseus)
+            pre = "crop=%d:%d:%d:%d," % box
+            print(f"  video {w}x{h} : bords noirs retires -> {box[0]}x{box[1]}")
+        elif cw < w:                     # image 4:3 entre deux bandes noires : on garde le centre
+            pre = f"crop={cw}:{h}:{(w - cw) // 2 // 2 * 2}:0,"
+            print(f"  video {w}x{h} : bandes noires retirees -> {cw}x{h}")
+        else:
+            print(f"  attention : video {w}x{h} en 16:9 sans bandes noires, ramenee a 4:3 (image comprimee)")
     return f"{pre}fps={OUT_FPS},scale=320:240:flags=lanczos"
+
+
+def active_box(vp, w, h):
+    """(l, h, x, y) de l'image si elle est entouree de noir des quatre cotes, sinon None."""
+    x0, y0, x1, y1 = w, h, 0, 0
+    for t in (60, 300, 600, 900, 1200, 1500):
+        r = subprocess.run(("ffmpeg", "-v", "info", "-nostats", "-ss", str(t), "-i", vp, "-t", "4", "-an",
+                            "-vf", "cropdetect=limit=24:round=2:reset=0", "-f", "null", "-"),
+                           capture_output=True, text=True)
+        for m in re.finditer(r"crop=([0-9]+):([0-9]+):([0-9]+):([0-9]+)", r.stderr):
+            cw, ch, cx, cy = map(int, m.groups())
+            if cw > 0 and ch > 0:
+                x0, y0, x1, y1 = min(x0, cx), min(y0, cy), max(x1, cx + cw), max(y1, cy + ch)
+    if x1 - x0 < w * 0.3 or y1 - y0 < h * 0.3 or x1 - x0 > w * 0.9 or y1 - y0 > h * 0.9:
+        return None
+    if x0 < w * 0.05 or y0 < h * 0.05:
+        return None
+    return x1 - x0, y1 - y0, x0, y0
+
+
+def active_width(vp, w, h):
+    """Largeur utile d'une video large : detecte des bandes noires a gauche et a droite
+    (ffmpeg cropdetect sur quelques passages). Rend w si l'image occupe toute la largeur."""
+    best = 0
+    for t in (60, 300, 900):
+        r = subprocess.run(("ffmpeg", "-v", "info", "-nostats", "-ss", str(t), "-i", vp, "-t", "4", "-an",
+                            "-vf", "cropdetect=limit=24:round=2:reset=0", "-f", "null", "-"),
+                           capture_output=True, text=True)
+        for m in re.finditer(r"crop=(\d+):(\d+):(\d+):(\d+)", r.stderr):
+            best = max(best, int(m.group(1)))
+    if not best or best > w * 0.9:
+        return w
+    four3 = h * 4 // 3 // 2 * 2
+    return max(best, min(four3, w))
 
 
 def count_frames(vp):
@@ -772,6 +915,47 @@ def convert_game(cs, gid, tit, g, vbi=None, note=""):
         shutil.rmtree(TMP_DIR, ignore_errors=True)
 
 
+
+def decode_mono(src, g, label, video=False):
+    """Son d'un clip en mono 16 bits. Stereo -> mono adaptatif : la ou les deux voies sont en opposition de phase
+    (ex. voix du vieil homme de Freedom Fighter : L et R ~1600, L+R ~160), le melange L+R s'annule ; on prend alors
+    la voie la plus forte (fondu par blocs de ~46 ms). Sans numpy : melange -ac 1 classique."""
+    if os.path.exists(T_AUDIO):
+        os.remove(T_AUDIO)
+    base = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", src] + (["-vn"] if video else [])
+    try:
+        import numpy as np
+    except ImportError:
+        np = None
+    if np is not None:
+        rc = run_ff(tuple(base + ["-f", "s16le", "-acodec", "pcm_s16le", "-ac", "2", "-ar", str(SR), T_AUDIO]), g, label)
+        if os.path.exists(T_AUDIO):
+            a = np.fromfile(T_AUDIO, np.int16)
+            if a.size >= 2:
+                a = a[: a.size // 2 * 2].reshape(-1, 2).astype(np.float32)
+                L, R = a[:, 0], a[:, 1]
+                mono = (L + R) * 0.5
+                B = 1024
+                nb = (len(L) + B - 1) // B
+                pad = nb * B - len(L)
+                el = np.pad(L * L, (0, pad)).reshape(nb, B).mean(1)
+                er = np.pad(R * R, (0, pad)).reshape(nb, B).mean(1)
+                em = np.pad(mono * mono, (0, pad)).reshape(nb, B).mean(1)
+                loud = np.maximum(el, er)
+                anti = (em < 0.25 * loud) & (loud > 300.0 ** 2)        # mono > 6 dB sous la voie forte
+                if anti.any():
+                    one = L if el[anti].sum() >= er[anti].sum() else R
+                    w = anti.astype(np.float32)
+                    w = np.maximum(w, np.maximum(np.r_[w[1:], 0], np.r_[0, w[:-1]]))   # marge d'un bloc
+                    ws = np.interp(np.arange(nb * B), np.arange(nb) * B + B / 2, w)[: len(L)].astype(np.float32)
+                    mono = mono * (1 - ws) + one * ws
+                    n_anti = int(anti.sum())
+                    g["notes"].append(f"{label}: {n_anti * B / SR:.1f} s with opposite-phase channels, kept one channel there")
+                return np.clip(mono, -32768, 32767).astype(np.int16).tobytes(), rc
+        return b"", rc
+    rc = run_ff(tuple(base + ["-f", "s16le", "-acodec", "pcm_s16le", "-ac", "1", "-ar", str(SR), T_AUDIO]), g, label)
+    return (open(T_AUDIO, "rb").read() if os.path.exists(T_AUDIO) else b""), rc
+
 def _convert(cs, og, ot, oi, gid, g, src_list, disc_list=None):
     disc_list = disc_list or src_list
     clear_dir(T_FRAMES)
@@ -793,18 +977,17 @@ def _convert(cs, og, ot, oi, gid, g, src_list, disc_list=None):
         cpcm = b""
         if os.path.isfile(vb + ".ogg"):
             aname = os.path.basename(vb + ".ogg")
-            rc = run_ff(("ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", vb + ".ogg", "-f", "s16le",
-                         "-acodec", "pcm_s16le", "-ac", "1", "-ar", str(SR), T_AUDIO), g, aname)
-            if os.path.exists(T_AUDIO):
-                cpcm = open(T_AUDIO, "rb").read()
+            cpcm, rc = decode_mono(vb + ".ogg", g, aname)
             if rc != 0 and not cpcm:
                 g["notes"].append(f"{aname} could not be read: this clip is silent")
         else:
             # pas de .ogg : on essaie le son de la video elle-meme (mp4...)
-            r = subprocess.run(("ffmpeg", "-loglevel", "quiet", "-y", "-i", vp, "-vn", "-f", "s16le",
-                                "-acodec", "pcm_s16le", "-ac", "1", "-ar", str(SR), T_AUDIO))
-            if r.returncode == 0 and os.path.exists(T_AUDIO):
-                cpcm = open(T_AUDIO, "rb").read()
+            gq = {"notes": [], "errors": {}, "examples": {}}
+            try:
+                cpcm, _ = decode_mono(vp, gq, vname, video=True)
+            except Exception:
+                cpcm = b""
+            g["notes"].extend(n for n in gq["notes"] if "opposite-phase" in n)
             if not cpcm:
                 g["notes"].append(f"no {os.path.basename(vb)}.ogg next to {vname}: this clip is silent")
         if cpcm:
@@ -1186,6 +1369,37 @@ def describe_pending(pending):
     return out, unused
 
 
+
+def part_title(d, fn, tit, vids):
+    """Framefile fn du dossier d : si d'autres framefiles du dossier donnent le meme jeu avec d'autres
+    videos, c'est une partie -> "Titre - <titre de la partie>" (sinon None)."""
+    others = 0
+    for f in os.listdir(d):
+        if f == fn or not f.lower().endswith(".txt"):
+            continue
+        cs = parse_ff(os.path.join(d, f), [])
+        if not cs or identify(os.path.join(d, f))[1] != tit:
+            continue
+        if frozenset(os.path.normcase(os.path.abspath(vp)) for _, vp in cs) != vids:
+            others += 1
+    if not others:
+        return None
+    stem = os.path.splitext(fn)[0]
+    sub = stem
+    for r, _, fs in os.walk(d):
+        sp = next((os.path.join(r, f) for f in fs if f.lower() == stem.lower() + ".singe"), None)
+        if sp:
+            m = re.search(rb'^\s*singeSetGameName\(\s*"([^"]+)"', open(sp, "rb").read(), re.M)
+            if m:
+                name = m.group(1).decode("latin1").strip()
+                sub = name.split(":", 1)[1].strip() if ":" in name else name
+            break
+    sub = re.sub(r'[<>:"/\|?*]', "", sub).strip() or stem
+    m = re.fullmatch(r"cpower(\d)", stem.lower())      # Captain Power : niveau de la cassette
+    if m:
+        return f"{tit} (Skill {m.group(1)}) {sub}"
+    return f"{tit} - {sub}"
+
 def run_convert():
     _enable_ansi()
     os.makedirs(OUT_DIR, exist_ok=True)
@@ -1226,16 +1440,28 @@ def run_convert():
             for _, vp in cs:
                 used.add(os.path.normcase(os.path.abspath(vp)))
             gid, tit = identify(p)
+            vids = frozenset(os.path.normcase(os.path.abspath(vp)) for _, vp in cs)
+            # jeu en plusieurs parties (Captain Power 1-4/gh, Video Driver...) : chaque partie a ses videos
+            # et son script -> "Titre - titre de la partie" (singeSetGameName du script de la partie)
+            pt = part_title(r, fn, tit, vids)
+            if pt:
+                tit = pt
             if tit in seen:
                 rep.infos.append((p, f"same title as another game ({tit}): ignored"))
                 continue
             seen.add(tit)
             note_unknown(gid, tit, os.path.splitext(fn)[0])
             g = rep.game(tit, gid, f"framefile {p}")
+            if not (os.path.exists(_outputs(tit)[0])):
+                cs = singe_extra_clips(gid, os.path.splitext(fn)[0], cs, g)
+                for _, vp in cs:               # clips ajoutes : pas des "videos sans framefile"
+                    used.add(os.path.normcase(os.path.abspath(vp)))
             if missing:
                 g["notes"].append("video(s) listed in the framefile but missing (converted without them): "
                                   + ", ".join(os.path.basename(m) for m in missing))
             convert_game(cs, gid, tit, g)
+            if g["status"] != "error":
+                auto_singe_pack(gid, tit, os.path.splitext(fn)[0], cs, g)
 
     # 2) videos citees par aucun framefile
     pending = []
@@ -1320,6 +1546,8 @@ def run_convert():
                     if missing:
                         g["notes"].append("clips listed in that framefile but missing here: " + ", ".join(missing))
                     convert_game(cs, gid, tit, g, note="AUTO framefile " + ffp)
+                    if g["status"] != "error":
+                        auto_singe_pack(gid, tit, os.path.splitext(os.path.basename(ffp))[0], cs, g)
                 else:
                     g = rep.game(tit, gid, "ASSUMED: single clip starting at disc frame 0 (no framefile found)")
                     g["notes"].append("disc frame numbers are a GUESS (start = 0): fine for watching, "
@@ -1652,7 +1880,45 @@ class Pack:
 
 # ---------------------------------------------------------- jeux Singe -------
 SCRIPT_EXT = (".singe", ".lua")
-DATA_EXT = (".cfg", ".txt", ".dat", ".ini")
+DATA_EXT = (".cfg", ".txt", ".dat", ".ini", ".ram")   # .ram : captainpower.ram (fichier chiffre lu par Captain Power)
+
+
+# Fichiers chiffres par le module md5 d'Hypseus (md5.crypt) et affiches par spriteLoadData : la console n'a
+# pas de decodeur PNG -> l'image est dechiffree ici et rangee convertie sous "__sld/<md5 du clair>.png".
+MD5_KEYS = [bytes.fromhex("247359756736773747257773613234656b4c55212171647a47794b513835")]   # Captain Power (Widge)
+
+
+def md5_decrypt(c, key):
+    ls = c[0] if c else 255
+    if not c or ls > 16 or len(c) < ls + 1:
+        return None
+    block = bytearray(16)
+    block[:ls] = c[1:1 + ls]
+    out, i, data = bytearray(), 0, c[1 + ls:]
+    while i < len(data):
+        code = bytearray(hashlib.md5(bytes(block) + key).digest())
+        chunk = data[i:i + 16]
+        for j in range(len(chunk)):
+            code[j] ^= chunk[j]
+        out += code[:len(chunk)]
+        block[:len(chunk)] = chunk
+        i += 16
+    return bytes(out)
+
+
+def sld_image(pk, data, log=print):
+    import tempfile
+    for key in MD5_KEYS:
+        d = md5_decrypt(data, key)
+        if d and d[:8] == b"\x89PNG\r\n\x1a\n":
+            with tempfile.TemporaryDirectory() as td:
+                tp = os.path.join(td, "sld.png")
+                open(tp, "wb").write(d)
+                raw, (w, h, sw, sh) = encode_image(tp)
+            pk.add("__sld/" + hashlib.md5(d).hexdigest() + ".png", TYPE_IMAGE, raw, w=w, h=h, sw=sw, sh=sh)
+            log(f"  image dechiffree (spriteLoadData) {w}x{h}")
+            return True
+    return False
 
 
 LUAC_GW = os.path.join(os.path.dirname(os.path.abspath(__file__)), "luac_gw.exe")
@@ -1809,6 +2075,48 @@ class _BoxFail(Exception):
 
 
 _ELEM_W = {}
+
+_RECAL = re.compile(
+    rb"for\s+i\s*=\s*1\s*,\s*#(?P<t>\w+)\s+do\s+"
+    rb"(?P=t)\[i\]\[1\]\s*=\s*math\.floor\(\s*(?P=t)\[i\]\[1\]\s*-\s*3\.6\s*\+\s*\(?\s*(?P=t)\[i\]\[1\]\s*\)?\s*/\s*50\s*\)?\s*\)\s+"
+    rb"(?P=t)\[i\]\[3\]\s*=\s*math\.ceil\(\s*(?P=t)\[i\]\[3\]\s*-\s*3\.6\s*\+\s*\(?\s*(?P=t)\[i\]\[1\]\s*\)?\s*/\s*50\s*\)?\s*\)\s+"
+    rb"if\s*\(\s*(?P=t)\[i\]\[1\]\s*<=\s*0\s*\)\s*then\s+(?P=t)\[i\]\[1\]\s*=\s*1\s+end\s+"
+    rb"if\s*\(\s*(?P=t)\[i\]\[2\]\s*<=\s*0\s*\)\s*then\s+(?P=t)\[i\]\[2\]\s*=\s*1\s+end\s+"
+    rb"if\s*\(\s*(?P=t)\[i\]\[3\]\s*>=\s*360\s*\)\s*then\s+(?P=t)\[i\]\[3\]\s*=\s*359\s+end\s+"
+    rb"if\s*\(\s*(?P=t)\[i\]\[4\]\s*>=\s*240\s*\)\s*then\s+(?P=t)\[i\]\[4\]\s*=\s*239\s+end\s+"
+    rb"end\b")
+
+
+def spacepirates_title_fix(txt):
+    """Space Pirates (portage MP / HD) : passer l'intro (A) ou la fin de la demo fige l'image offsetMenus 3 s,
+    qui est "CONTINUE? 9" dans la video. On montre a la place le logo SPACE PIRATES (image 1214, que l'intro
+    saute) pendant 1 s."""
+    low = txt.lower()
+    if b"spacepirates" not in low and b"space_pirates" not in low:   # Mad Dog II a le meme code : pas touche
+        return txt
+    return re.sub(rb"discSkipToFrame\(offsetMenus\)(\s*)discPause\(\)(\s*)timerON\(3\)",
+                  rb"discSkipToFrame(1214)\1discPause()\2timerON(1)", txt)
+
+
+def choice_skip_fix(txt):
+    """Space Battleship Yamato (Singe 1) : sur l'ecran de choix du niveau (4 cases au viseur), checkSkip renvoie
+    "reussi" pour n'importe quelle touche (et passe la scene). Sur la console la croix deplace le viseur : le 1er
+    mouvement validait le choix (scene passee, ou attente de la fin avec bip a chaque A). Sur cet ecran les
+    directions sont ignorees (MOVEPENDING) et seul le bouton 1 (A) valide."""
+    old = b"function checkSkip(playerMove, curMove)"
+    if old not in txt or b"choiceLevel" not in txt:
+        return txt
+    new = (old + b"\n\tif choiceMode == true and iCurPos == choiceLevel and playerMove ~= BUTTON1 and myButton ~= 8 then"
+           b" return MOVEPENDING end")
+    return txt.replace(old, new, 1)
+
+
+def recal_loops(txt):
+    """Boucle de recalage des zones de tir des versions MP (setupLevel, ~220 ms en Lua par niveau) :
+    faite en C par __gwrecal (singe.c) quand le tableau est un __gwbox complet ; sinon la boucle
+    d'origine s'execute (secours)."""
+    return _RECAL.sub(lambda m: b"if not (__gwrecal and __gwrecal(" + m.group("t") + b")) then "
+                      + m.group(0) + b" end", txt)
 
 
 def _elem_written(game_dir):
@@ -2135,7 +2443,7 @@ def strip_ttf(data, chars=range(32, 256)):
 SPLIT_FUNC = re.compile(r"doLevel\w*$")
 
 
-def split_level_functions(txt, rare=None):
+def split_level_functions(txt, rare=None, base=""):
     """Jeux au pistolet : sort du script les fonctions globales doLevelXxx (une par niveau,
     ~la moitie du script principal, appelees a chaque image pendant leur niveau) et ne
     charge plus au demarrage les fichiers "rares" (rare = {fichier: [fonctions]}, ex.
@@ -2184,7 +2492,7 @@ def split_level_functions(txt, rare=None):
             "    for _, k in ipairs(__gwlv_mod[old]) do _G[k] = __gwlv_stub[k] end\n"
             "  end\n"
             "  collectgarbage(\"collect\")\n"
-            "  dofile(MYDIR .. f)\n"
+            f"  dofile(MYDIR and (MYDIR .. f) or (\"{base}\" .. f))\n"   # Johnny Rock CD : pas de MYDIR
             "  __gwlv_on[#__gwlv_on + 1] = f\n"
             "end\n"
             f"for _, m in ipairs({{\n  {lst}\n}}) do\n"
@@ -2197,20 +2505,118 @@ def split_level_functions(txt, rare=None):
             "end\n")
     return (stub + body).encode("latin1"), funcs
 
+FW_LAZY_FILES = ("service.singe", "hscore.singe")   # Framework Singe : menus de service, records
+# autres fonctions lourdes appelees seulement entre les scenes (FrameworkKimmy : DLe, SAe)
+FW_LAZY_NAMED = {
+    "main.singe": ("getRes", "doFinish", "doIntro", "startGame", "doClear", "do2PEnd", "levelReplay",
+                   "doLvlSelect", "do2P", "doDiffSelect", "setupDeathClip"),
+    "moves.singe": ("setupFramesMoves",),
+    "*": ("setupMoves",),                     # script du jeu : table des actions d'une scene
+}
+FW_LAZY_BUDGET = 24 * 1024
+# appelees une fois par evenement (reglages, records, debut de partie / de scene) : relachees
+# des la fin de l'appel (les autres - menus, intro - restent tant que le budget le permet)
+FW_ONCE = ("readConfig", "writeConfig", "setDefault", "setSkin", "readScore", "writeScore", "resetScore",
+           "getRes", "startGame", "setupMoves", "setupFramesMoves", "setupDeathClip", "levelReplay",
+           "readSave", "writeSave", "loadSave", "autoSave", "initArray", "newScore", "newPercent")
+
+
+def split_framework_functions(txt, vdir, log=print, only=None):
+    """Framework / FrameworkKimmy (Time Gal, DL2e, DLe, SAe...) : les fonctions de premier niveau
+    de service.singe / hscore.singe (menus de reglage, records) ne servent qu'a de rares moments
+    mais occupent ~100 Ko de tas Lua des le demarrage (DLe : "cannot read service.singe").
+    Chaque fonction devient une entree du paquet chargee a son 1er appel ; au-dela de
+    FW_LAZY_BUDGET octets de bytecode charges, les plus anciennes redeviennent des relais.
+    Les 'local x' de premier niveau deviennent globales (les fonctions sorties du fichier
+    ne verraient plus ces variables). Retourne (texte restant, {entree: bytecode})."""
+    src = txt.decode("latin1")
+    toks = [(m.group(0), m.start(), m.end()) for m in _LUA_TOK.finditer(src) if not m.group(0).startswith("--")]
+    cuts, funcs, locs = [], {}, []
+    depth, start, name = 0, None, None
+    for i, (t, a, b) in enumerate(toks):
+        if t in ("function", "do", "then", "repeat"):
+            if depth == 0:
+                if t == "function" and i + 2 < len(toks) and re.match(r"[A-Za-z_]\w*$", toks[i + 1][0]) \
+                        and toks[i + 2][0] == "(" and not (i > 0 and toks[i - 1][0] == "local"):
+                    start, name = a, toks[i + 1][0]
+                else:
+                    start = None
+            depth += 1
+        elif t in ("end", "until"):
+            depth -= 1
+            if depth == 0 and start is not None:
+                if name not in funcs and (only is None or name in only):
+                    funcs[name] = src[start:b]
+                    cuts.append((start, b))
+                start = None
+        elif t == "elseif":
+            depth -= 1
+        elif t == "local" and depth == 0 and i + 1 < len(toks) and toks[i + 1][0] != "function":
+            locs.append((a, b))
+    if depth != 0 or len(funcs) < (1 if only else 2):
+        return txt, {}
+    edits = sorted([(a, b, "") for a, b in cuts] + [(a, b, "") for a, b in locs])
+    out, last = [], 0
+    for a, b, r in edits:
+        out.append(src[last:a]); out.append(r); last = b
+    out.append(src[last:])
+    body = "".join(out)
+    ents, sizes = {}, {}
+    for n, f in funcs.items():
+        path = (vdir + "/__fk_" + n + ".singe").lower()
+        bc = compile_lua(f.encode("latin1"), "__fk_" + n, log)
+        ents[path] = bc
+        sizes[n] = (path, len(bc))
+    lst = ",\n  ".join('{"%s", "%s", %d, %s}' % (n, pth, sz, "true" if n in FW_ONCE else "false")
+                        for n, (pth, sz) in sizes.items())
+    stub = ("-- gwld_tool : fonctions chargees a la demande (memoire de la console)\n"
+            "if not __gwfk then\n"
+            "  __gwfk = { stub = {}, path = {}, sz = {}, on = {}, tot = 0 }\n"
+            "  function __gwfk_load(n)\n"
+            "    local K = __gwfk\n"
+            f"    while #K.on > 0 and K.tot + K.sz[n] > {FW_LAZY_BUDGET} do\n"
+            "      local old = table.remove(K.on, 1)\n"
+            "      K.tot = K.tot - K.sz[old]\n"
+            "      _G[old] = K.stub[old]\n"
+            "    end\n"
+            "    collectgarbage(\"collect\")\n"     # complete seulement si la place manque (singe.c)
+            "    dofile(K.path[n])\n"
+            "    K.on[#K.on + 1] = n\n"
+            "    K.tot = K.tot + K.sz[n]\n"
+            "  end\n"
+            "end\n"
+            f"for _, e in ipairs({{\n  {lst}\n}}) do\n"
+            "  local n = e[1]\n"
+            "  __gwfk.path[n] = e[2]\n"
+            "  __gwfk.sz[n] = e[3]\n"
+            "  if e[4] then\n"
+            "    __gwfk.stub[n] = function(...) collectgarbage(\"collect\") dofile(e[2]) local f = _G[n] _G[n] = __gwfk.stub[n] return f(...) end\n"
+            "  else\n"
+            "    __gwfk.stub[n] = function(...) __gwfk_load(n) return _G[n](...) end\n"
+            "  end\n"
+            "  _G[n] = __gwfk.stub[n]\n"
+            "end\n")
+    return (stub + body).encode("latin1"), ents
+
+
 def lazy_dofiles(txt, lazy):
     """Remplace dofile(MYDIR .. "hitbox-x.singe") par des fonctions relais : le fichier
     n'est lu qu'a l'appel, puis les relais sont remis en place (bytecode libere)."""
     def rep(m):
-        fn = m.group(2).decode("latin1")
+        fn = m.group(3).decode("latin1")
         if fn not in lazy:
             return m.group(0)
         # un fichier par fonction (__hb_<nom>.singe, voir pack_singe) : seule la fonction
         # appelee est chargee, puis son relais est remis en place (bytecode libere)
         names = ",".join(f'"{n}"' for n in lazy[fn])
-        d = m.group(1).decode("latin1")
+        var = m.group(1).decode("latin1") if m.group(1) else None
+        pre = (m.group(2) or b"").decode("latin1")
+        # dofile(MYDIR .. "x.singe") ou chemin ecrit en entier : dofile("singe/johnnyrock/x.singe")
+        d = f'{var} .. "{pre}"' if var else f'"{pre}"'
         return (f'for _, n in ipairs({{{names}}}) do local st st = function(...) collectgarbage("collect") '
                 f'dofile({d} .. "__hb_" .. n .. ".singe") local r = _G[n] _G[n] = st return r(...) end _G[n] = st end').encode("latin1")
-    return re.sub(rb'dofile\s*\(\s*(\w+)\s*\.\.\s*"([^"]+)"\s*\)', rep, txt)
+    return re.sub(rb'dofile\s*\(\s*(?:(\w+)\s*\.\.\s*)?"([^"]*/)?([^"/]+)"\s*\)',
+                  lambda m: rep(m) if m.group(1) or m.group(2) else m.group(0), txt)
 
 
 LZ_ONCE = re.compile(r"Get\w*Array\w*$")          # zones de tir : appelees une fois par niveau
@@ -2309,6 +2715,124 @@ def _const_hitbox_source(fname, order, G, box_call, keep=()):
                 if blob is None: raise luabc.Fail("format")
                 code.append(f"{name}[{int(k)}] = {box_call(blob)}")
     return f"function {fname}()\n" + "\n".join(code) + "\nend\n"
+
+
+COPS_BEFORE = b"""
+mainBezelLoaded = function() return true end
+controllerGetPadding = function() return 100 end
+controllerHowMany = function() return 0 end
+do  -- le script quitte si les 15 pistes du CD de musique manquent : elles ne sont pas dans le paquet (jeu sans musique)
+  local sz, attr = { 5718321,773155,876943,962292,908663,1145205,9215215,2682066,1380974,4827819,1389393,2086510,3477034,102841,295935 }, lfs.attributes
+  lfs.attributes = function(p, ...)
+    local n = tonumber(string.match(tostring(p), 'CD/track([0-9]+)') or '')
+    if n and sz[n] then return { size = sz[n], mode = 'file' } end
+    return attr(p, ...)
+  end
+end
+do  -- ecran 896x504 avec cadre decoratif (image du jeu : 172..724 x 50..419) -> la console ne montre que l'image
+  local X, Y, W, H = 172, 50, 552, 369
+  local res, fp, sd, sdf, ol, ob = setOverlayResolution, fontPrint, spriteDraw, spriteDrawFrame, overlayLine, overlayBox
+  setOverlayResolution = function() return res(W, H) end
+  setOverlaySize = function() return res(W, H) end
+  overlayGetWidth = function() return 896 end
+  overlayGetHeight = function() return 504 end
+  fontPrint = function(x, y, t) return fp(x - X, y - Y, t) end
+  spriteDraw = function(x, y, p, ...)
+    if p == sprCursor then  -- viseur du jeu trop petit a l'ecran de la console : croix dessinee
+      local cx, cy = mouse1x - X, mouse1y - Y
+      colorForeground(255, 40, 40)
+      ob(cx - 15, cy - 1, cx - 5, cy + 1) ob(cx + 5, cy - 1, cx + 15, cy + 1)
+      ob(cx - 1, cy - 15, cx + 1, cy - 5) ob(cx - 1, cy + 5, cx + 1, cy + 15)
+      return
+    end
+    return sd(x - X, y - Y, p, ...)
+  end
+  spriteDrawFrame = function(x, y, f, p) return sdf(x - X, y - Y, f, p) end
+  overlayLine = function(a, b, c, d)
+    if c <= X or a >= X + W or d < Y or b > Y + H then return end
+    return ol(a - X, b - Y, c - X, d - Y)
+  end
+  overlayBox = function(a, b, c, d) return ob(a - X, b - Y, c - X, d - Y) end
+  __gwbox, __gwprint = ob, fp
+end
+"""
+COPS_AFTER = b"""
+do
+  local press, release, move, level = onInputPressed, onInputReleased, onMouseMoved, setupLevel
+  local box, prt = __gwbox, __gwprint
+  mouseIndexSelect = function()
+    player1index, player2index, player3index = 0, -2, 0
+    p1Active, p2Active, p3Active = true, false, true
+    triggers, controllerTriggers = {}, {}
+    playerSelect = -1
+    lvlState = lvlEnd
+    gameflow = stateStartup
+  end
+  onInputPressed = function(k, i)
+    if k == SWITCH_BUTTON1 and p1Active and (iLives or 0) > 0 and bReloadDisabled == false and iBullets and iBullets < dip_MaxBullets
+       and not bPause and (currentLevel == levelDoLevels or currentLevel == levelPractice) then doReload() end
+    return press(k, i)
+  end
+  onInputReleased = function(k, i)
+    if k == SWITCH_BUTTON3 then p3BUTTON3 = false end
+    return release(k, i)
+  end
+  onMouseMoved = function(x, y, rx, ry, i)
+    move(x + 172, y + 50, rx, ry, i)
+    mouse3x, mouse3y = mouse1x, mouse1y
+  end
+  -- le cadre a un afficheur, des voyants de balles et de vies : en bas et en haut de l'image a la place
+  local function txt(x, y, t)
+    colorForeground(0, 0, 0) prt(x + 2, y + 2, t)
+    colorForeground(255, 152, 0) prt(x, y, t)
+  end
+  drawVFD = function(t)
+    local lead = string.match(t, '^ *')
+    local s = string.gsub(string.sub(t, #lead + 1), ' +$', '')
+    if s == '' then return end
+    fontSelect(font18)
+    local w = #s * 10
+    local x = (552 - w) / 2
+    if string.match(s, '^[0-9]+$') or string.sub(s, 1, 3) == 'CR.' then x = #lead > 8 and 540 - w or 12 end
+    txt(x, 344, s)
+  end
+  drawAttractStuff = function()
+    if iCredits == 0 then drawVFD('INSERT COIN') else drawVFD('CREDITS ' .. iCredits .. '  PRESS START') end
+  end
+  drawLives = function()
+    iLives = math.max(iLives, 0)
+    fontSelect(font18)
+    txt(12, 8, 'LIVES ' .. iLives)
+  end
+  drawBullets = function()
+    if iBullets <= 0 or iLives <= 0 then return end
+    colorForeground(255, 255, 50)
+    for k = 1, math.min(iBullets, 6) do box(542 - k * 12, 10, 549 - k * 12, 26) end
+  end
+  drawFuel = function()
+    fontSelect(font18)
+    txt(120, 344, 'FUEL')
+    colorForeground(90, 50, 0) box(215, 346, 394, 362)
+    colorForeground(255, 152, 0) box(215, 346, 215 + 179 * math.max(fuelLeft, 0) / fuelMax, 362)
+  end
+  fontFormatted2 = function(t, x, y, f, r, g, b, r2, g2, b2)
+    fontSelect(f)
+    colorForeground(r2, g2, b2)
+    fontPrint(x - 1, y - 1, t) fontPrint(x + 2, y + 2, t)
+    colorForeground(r, g, b)
+    fontPrint(x, y, t)
+  end
+end
+"""
+
+
+def cops_fix(txt):
+    """Cops (Hypseus MP) : un seul joueur tire ET conduit (le jeu reserve la conduite a un 2e peripherique) ; pas d'ecran
+    de choix des peripheriques ; le script refuse de demarrer sans le cadre decoratif d'Hypseus."""
+    m = re.search(rb"(?m)^dofile[(]MYDIR [.][.] .cops[.]bin.[)]", txt)
+    if not m:
+        return txt
+    return txt[:m.start()] + COPS_BEFORE + m.group(0) + bytes([10]) + COPS_AFTER + txt[m.end():]
 
 
 def convert_lua_bin(data, vdir, pk, log=print):
@@ -2455,6 +2979,14 @@ def pack_singe(game_dir, title, out_dir, gwli_text=None, script=None, log=print)
     # (Time Gal, Ninja Hayate...), les images Lores (faites pour 360x240) en tiennent lieu
     lores_as_min = bool(use_ovl) and os.path.basename(use_ovl) == "Lores"
     scale_x = 320 / OVL_W if use_ovl and (use_ovl.endswith("Minimal") or lores_as_min) else 1.0
+    # FrameworkKimmy (DLe, SAe) : dip_Res = 1 -> superposition 320x240 (= ecran de la console) et
+    # images Overlay/Lores a leur taille (dip_Res 0 = 640x480, images 200x200 de 40 Ko : memoire saturee)
+    kimmy = re.search(rb"FrameworkKimmy", open(script, "rb").read()) is not None and         os.path.isdir(os.path.join(root, "FrameworkKimmy"))
+    if kimmy:
+        lores = os.path.join(ovl, "Lores")
+        use_ovl = lores if os.path.isdir(lores) else use_ovl
+        lores_as_min, scale_x = False, 1.0
+        log("  FrameworkKimmy : resolution Lores (320x240), images Lores seulement")
 
     lazy = lazy_hitbox_map(game_dir)
     if lazy:
@@ -2466,7 +2998,7 @@ def pack_singe(game_dir, title, out_dir, gwli_text=None, script=None, log=print)
         bp = os.path.join(game_dir, fn)
         if fn.lower().endswith(".bin") and open(bp, "rb").read(4) == b"\x1bLua":
             raw = open(bp, "rb").read()
-            if raw[5] != 0:
+            if raw[5] not in (0, 0x0F):      # 0x0F : masque d Hypseus (Cops), lu par luabc
                 log(f"  {fn} : format Lua modifie (0x{raw[5]:02X}), non pris en charge")
                 continue
             bc_main[bp], bc_prelude[bp] = convert_lua_bin(raw, vbase, pk, log)
@@ -2483,17 +3015,37 @@ def pack_singe(game_dir, title, out_dir, gwli_text=None, script=None, log=print)
                 rel = os.path.relpath(p, src_dir).replace(os.sep, "/")
                 vpath = vdir + "/" + rel
                 low = fn.lower()
+                # Singe 1 (Time Gal, Ninja Hayate 2010) : son et index Daphne de la video poses a cote
+                # (hayate.ogg 25 min, hayate.dat) -> pas dans le paquet
+                if low.endswith((".ogg", ".dat")) and os.path.isfile(os.path.join(r, os.path.splitext(fn)[0] + ".m2v")):
+                    continue
                 try:
                     if low.endswith(".bin") and p in bc_main:
                         pk.add(vpath, TYPE_SCRIPT, bc_main[p], comp=False)
                         k = "scripts"
                     elif low.endswith(SCRIPT_EXT):
                         txt = open(p, "rb").read()
+                        if txt[:4] == b"Lua" and len(txt) > 12 and txt[5] == 0 and txt[11] == 0 and txt[10] == 8:
+                            # script livre compile (Singe 1 : Time Gal, Ninja Hayate) : bytecode Lua 5.1
+                            # standard -> nombres en float, sans infos de debug (Lua de la console)
+                            import luabc
+                            m = luabc.load(txt)
+                            bad = luabc.float_issues(m)
+                            if bad:
+                                log(f"  {fn} : nombres non representables en float : {bad[:5]}")
+                            txt = luabc.dump(m)
+                            log(f"  {fn} : bytecode Lua 5.1 reecrit pour la console ({len(txt) // 1024} Ko)")
                         for bp, pre in bc_prelude.items():   # avant dofile(... "x.bin")
                             txt = re.sub(rb'(dofile\s*\([^\n]*"' + re.escape(os.path.basename(bp).encode()) + rb'"\s*\))',
                                          lambda mm: pre.encode("latin1") + b"\n" + mm.group(1), txt, count=1)
                         # la console utilise toujours l'affichage "Minimal" du framework
                         txt = re.sub(rb"(\bdip_MinimalOverlay\s*=\s*)0", rb"\g<1>1", txt)
+                        if kimmy and fn.lower() == "globals.singe":
+                            txt = re.sub(rb"(?m)^(dip_Res\s*=\s*)\d+", rb"\g<1>1", txt)   # valeur par defaut (voir .cfg)
+                        txt = recal_loops(txt)
+                        txt = choice_skip_fix(txt)
+                        txt = spacepirates_title_fix(txt)
+                        txt = cops_fix(txt)
                         if lazy:
                             txt = lazy_dofiles(txt, lazy)
                         if re.match(r"(\w+-)?hit(box|map)", fn.lower()):
@@ -2521,7 +3073,7 @@ def pack_singe(game_dir, title, out_dir, gwli_text=None, script=None, log=print)
                                     ns = lua_toplevel_functions(open(rp, "rb").read().decode("latin1"))
                                     if ns:
                                         rare[rf] = ns
-                            txt, lv = split_level_functions(txt, rare)
+                            txt, lv = split_level_functions(txt, rare, (vdir + "/" + os.path.dirname(rel) + ("/" if os.path.dirname(rel) else "")).lower())
                             if rare:
                                 log(f"  charges a la demande : {', '.join(rare)}")
                             for nm, body in lv.items():
@@ -2529,6 +3081,16 @@ def pack_singe(game_dir, title, out_dir, gwli_text=None, script=None, log=print)
                                        TYPE_SCRIPT, compile_lua(body.encode("latin1"), "__fn_" + nm, log))
                             if lv:
                                 log(f"  {len(lv)} fonctions de niveau chargees a la demande")
+                        in_fw = os.path.basename(r).lower().startswith("framework")
+                        fw_game = in_fw or (os.path.abspath(p) == os.path.abspath(script) and
+                                            re.search(rb"/Framework\w*/globals\.singe", txt) is not None)
+                        if fw_game and (fn.lower() in FW_LAZY_FILES or fn.lower() in FW_LAZY_NAMED or not in_fw):
+                            only = None if (in_fw and fn.lower() in FW_LAZY_FILES) else                                 set(FW_LAZY_NAMED.get(fn.lower() if in_fw else "*", ()))
+                            txt, fk = split_framework_functions(txt, os.path.dirname(vpath), log, only)
+                            for ep, eb in fk.items():
+                                pk.add(ep, TYPE_SCRIPT, eb)
+                            if fk:
+                                log(f"  {fn} : {len(fk)} fonctions chargees a la demande")
                         txt = compile_lua(txt, vpath, log)
                         # jeux plus anciens (Time Gal, Ninja Hayate...) : variable absente -> on l'ajoute
                         if os.path.abspath(p) == os.path.abspath(script) and \
@@ -2540,6 +3102,8 @@ def pack_singe(game_dir, title, out_dir, gwli_text=None, script=None, log=print)
                     elif low.endswith(".png"):
                         if os.path.dirname(p).startswith(ovl) and os.path.dirname(p) != use_ovl:
                             continue                      # autres resolutions : inutiles
+                        if kimmy and re.search(r"[\\/]skin[\\/][^\\/]+[\\/]overlay([\\/]ultralo)?$", os.path.dirname(p), re.I):
+                            continue                      # skin : seul Overlay/Lores sert en dip_Res 1
                         if lores_as_min and os.path.dirname(p) == use_ovl:
                             vpath = re.sub(r"/overlay/lores/", "/Overlay/Minimal/", vpath, flags=re.I)
                         raw, (w, h, sw, sh) = encode_image(p, scale_x if p.startswith(ovl) else 1.0,
@@ -2553,6 +3117,11 @@ def pack_singe(game_dir, title, out_dir, gwli_text=None, script=None, log=print)
                             fdata = subset_font(fdata, [ord(c) for c in only] if only else range(32, 97))
                         elif (lazy or bc_main) and low.endswith(".ttf"):
                             fdata = strip_ttf(fdata)     # jeux au pistolet : memoire tres juste
+                        elif low.endswith(".ttf") and len(fdata) > 20000:
+                            # grosses polices (skin du FrameworkKimmy : DLe/SAe 58 + 54 Ko, tenues en memoire
+                            # entieres) : caracteres 32-255 seulement, sans hinting ni crenage
+                            cands = [strip_ttf(fdata), subset_font(fdata, range(32, 256), upper_alias=False)]
+                            fdata = min(cands + [fdata], key=len)
                         pk.add(vpath, TYPE_FONT, fdata)
                         k = "polices"
                     elif low.endswith((".wav", ".ogg", ".mp3")):
@@ -2564,9 +3133,13 @@ def pack_singe(game_dir, title, out_dir, gwli_text=None, script=None, log=print)
                         if low.endswith(".cfg") and "--freeplay" not in sys.argv:
                             # pas de partie gratuite : 1 piece = 1 credit (SELECT sur la console)
                             data = re.sub(rb"(\bdip_CoinsPerCredit\s*=\s*)0\b", rb"\g<1>1", data)
+                        if low.endswith(".cfg") and kimmy:
+                            data = re.sub(rb"(\bdip_Res\s*=\s*)\d+", rb"\g<1>1", data)
                         if low.endswith(".cfg"):
                             cfg_hash.update(vpath.lower().encode() + data)
                         pk.add(vpath, TYPE_DATA, data)
+                        if low.endswith(".ram"):
+                            sld_image(pk, data, log)
                         k = "donnees"
                     else:
                         continue
@@ -2575,12 +3148,17 @@ def pack_singe(game_dir, title, out_dir, gwli_text=None, script=None, log=print)
                     log(f"  ignore {rel} : {e}")
 
     add_tree(game_dir, vbase)
-    fw = os.path.join(root, "Framework")
-    if os.path.isdir(fw):
-        add_tree(fw, "singe/framework")
+    for fwn in ("Framework", "FrameworkKimmy"):
+        fw = os.path.join(root, fwn)
+        if os.path.isdir(fw):
+            add_tree(fw, "singe/" + fwn.lower())
     # Dossier de sauvegarde sur la console (/data/laserdisc/<id>) : propre a chaque script
     # (Chantze et Triad ne partagent plus leurs reglages) et change quand les .cfg
     # du paquet changent, pour que les anciens reglages copies ne soient pas reutilises.
+    fm = flash_map(script, game_dir, log)
+    if fm:
+        pk.add("__flash.bin", TYPE_DATA, fm, comp=False)
+        log(f"  carte des cibles : {len(fm) // 1024} Ko")
     stem = os.path.splitext(os.path.basename(script))[0]
     pk.gid = (stem[:26] + "_" + cfg_hash.hexdigest()[:4])
     out = os.path.join(out_dir, title + ".gwlp")
@@ -2588,6 +3166,100 @@ def pack_singe(game_dir, title, out_dir, gwli_text=None, script=None, log=print)
     log(f"  {', '.join(f'{v} {k}' for k, v in sorted(stats.items()))}")
     log(f"OK : {out} ({size / 1024:.0f} Ko, images depuis {os.path.relpath(use_ovl, game_dir) if use_ovl else '-'})")
     return out
+
+
+# ---------------------------------------------------------------------------
+# Captain Power (Widge) : le script lit la couleur de la video sous le viseur a CHAQUE image (60 im/s) et
+# compte une touche quand elle alterne (cible qui clignote une image sur deux : pMatch1/pMatch2). La video
+# du .gwld est a 24 im/s : le clignotement y est perdu. On releve donc ici, sur la source a 59,94 im/s,
+# les pixels "allumes" (seuils pMatch du script) qui ne sont pas fixes, par cases de 8x8 sur une image
+# 160x120, image par image ; le core repond a vldpGetYUVPixel avec cette carte.
+# Format "__flash.bin" : "GWFL", premiere image (u32), nombre d'images (u32), blocs de 64 images :
+# table des positions (u32 par bloc + 1), puis fiches [image u32][300 bits = 38 octets].
+FL_W, FL_H, FL_C = 160, 120, 8
+
+def _pmatch(text):
+    m1 = re.search(r"pMatch1\s*=\s*\{\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\}", text)
+    m2 = re.search(r"pMatch2\s*=\s*\{\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\}", text)
+    if not m1: return None
+    return [tuple(int(x) for x in m.groups()) for m in (m1, m2) if m]
+
+def _find_media(rel, dirs):
+    rel = rel.replace("\\", "/")
+    for d in dirs:
+        for r in (rel, os.path.basename(rel), "video/" + os.path.basename(rel)):
+            q = os.path.join(d, r)
+            if os.path.isfile(q): return q
+    return None
+
+def flash_map(script, game_dir, log=print):
+    try:
+        import numpy as np
+    except ImportError:
+        log("  carte des cibles : numpy absent"); return None
+    text = open(script, encoding="latin-1").read()
+    pm = _pmatch(text)
+    if not pm: return None
+    ff = os.path.splitext(script)[0] + ".txt"
+    if not os.path.isfile(ff): return None
+    dirs = [game_dir]
+    d = game_dir
+    for _ in range(5):
+        d = os.path.dirname(d); dirs.append(d)
+    for k in list(dirs):
+        if os.path.isdir(k):
+            for sub in os.listdir(k):
+                if os.path.isdir(os.path.join(k, sub)) and sub.lower() in ("video", "captain power"): dirs.append(os.path.join(k, sub))
+    ents = []
+    for ln in open(ff, encoding="latin-1").read().splitlines()[1:]:
+        p = ln.split(None, 1)
+        if len(p) == 2 and p[0].lstrip("-").isdigit(): ents.append((int(p[0]), p[1].strip()))
+    recs = {}
+    for off, rel in ents:
+        src = _find_media(rel, dirs)
+        if not src:
+            log(f"  carte des cibles : {rel} introuvable"); continue
+        if os.path.getsize(src) < 50 * 1024 * 1024: continue      # titres / fin : pas de cibles
+        log(f"  carte des cibles (60 im/s) : {os.path.basename(src)} ...")
+        pr = subprocess.Popen(["ffmpeg", "-v", "error", "-i", src, "-vf", f"scale={FL_W}:{FL_H}:flags=area",
+                               "-pix_fmt", "yuv444p", "-f", "rawvideo", "-"], stdout=subprocess.PIPE, stdin=subprocess.DEVNULL)
+        fs = FL_W * FL_H * 3
+        win = []                      # 3 dernieres images (masques HIGH)
+        n = 0
+        def emit(fi, prev, cur, nxt):
+            fl = cur & ~(prev & nxt)                      # pas allume 3 images de suite (rouge fixe)
+            if not fl.any(): return
+            cells = fl.reshape(FL_H // FL_C, FL_C, FL_W // FL_C, FL_C).any(axis=(1, 3))
+            if cells.sum() == 0: return
+            recs[off + fi] = np.packbits(cells.reshape(-1)).tobytes()
+        while True:
+            b = pr.stdout.read(fs)
+            if len(b) < fs: break
+            a = np.frombuffer(b, np.uint8).reshape(3, FL_H, FL_W).astype(np.int16)
+            y, u, v = a
+            hi = np.zeros((FL_H, FL_W), bool)
+            for (my, mu, mv) in pm:
+                hi |= (y >= my) & (u < mu) & (v >= mv)
+            win.append(hi)
+            if len(win) == 3:
+                emit(n - 1, win[0], win[1], win[2]); win.pop(0)
+            n += 1
+        pr.wait()
+        log(f"    {n} images, {sum(1 for k in recs if off <= k < off + n)} avec cible")
+    if not recs: return None
+    keys = sorted(recs)
+    f0, f1 = keys[0], keys[-1] + 1
+    nb = (f1 - f0 + 63) // 64
+    body = bytearray(); offs = []
+    ki = 0
+    for bi in range(nb):
+        offs.append(len(body))
+        while ki < len(keys) and keys[ki] < f0 + (bi + 1) * 64:
+            body += struct.pack("<I", keys[ki]) + recs[keys[ki]]; ki += 1
+    offs.append(len(body))
+    hdr = b"GWFL" + struct.pack("<II", f0, f1 - f0)
+    tab = b"".join(struct.pack("<I", 12 + 4 * (nb + 1) + o) for o in offs)
+    return hdr + tab + bytes(body)
 
 
 def pack_index(gid, title, out_dir, gwli_text):
@@ -2783,6 +3455,882 @@ def make_covers(roms_dir, covers_dir, force=False):
           "(e.g. \"Dragon's Lair.png\" or \"lair.png\") and run this again.")
 
 
+
+# ===========================================================================
+# Scripts Singe integres : depot hypseus_singe_data pose a cote de l'outil
+# (dossier "singe_data" ou "hypseus_singe_data*"). A la conversion, un jeu Singe
+# reconnu recoit automatiquement son paquet .gwlp (scripts, images, sons...).
+# ===========================================================================
+SINGE_TOPS = ("00-singe1", "00-singe2", "00-singe2-ports-gungames", "00-singe2-ports-sbc", "00-kimmy", "00-non-qte")
+SINGE_SKIP = ("framework", "frameworkkimmy", "00-legacy")
+# versions deja validees sur la console (jeux au pistolet : portages "-hd" des paquets MP)
+SINGE_PREFER = {
+    "crimepatrol": "_unzipped/crime_patrol_mp_rompack/_crimepatrol-hd/singe/crimepatrol-hd",
+    "drugwars": "_unzipped/drug_wars_mp_rompack/_drugwars-hd/singe/drugwars-hd",
+    "maddog": "_unzipped/maddog_mccree_mp_rompack/_maddog-hd/singe/maddog-hd",
+    "maddog2": "_unzipped/maddogii_lost_gold_mp_rompack/_maddog2-hd/singe/maddog2-hd",
+    "spacepirates": "_unzipped/space_pirates_mp_rompack/_spacepirates-hd/singe/spacepirates-hd",
+    "lbh": "_unzipped/last_bounty_hunter_mp_rompack/_lbh-hd/singe/lbh-hd",
+    "johnnyrock": "_unzipped/who_shot_johnny_rock_mp_rompack/_wsjr-hd/singe/wsjr-hd",
+    "chantze": "00-singe2/chantze_hd", "platoon": "00-singe2-ports-gungames/platoon",
+    "timegal": "00-singe1/timegal", "hayate": "00-singe1/hayate", "starblazers": "00-singe1/starblazers",
+}
+# jeux a ROM (driver du core) : jamais de paquet Singe meme si une version Singe existe
+ROM_KINDS = ("core", "daphne", "mame")
+_SINGE_CAT = None
+
+
+def _snorm(s):
+    return re.sub(r"[^a-z0-9]", "", str(s).lower())
+
+
+def singe_data_dir():
+    """Copie locale du depot hypseus_singe_data (a cote de l'outil ou du dossier courant)."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    for base in (here, os.getcwd()):
+        try:
+            names = sorted(os.listdir(base))
+        except OSError:
+            continue
+        names.sort(key=lambda n: n.lower() != "singe_data")     # singe_data d'abord
+        for name in names:
+            p = os.path.join(base, name)
+            low = name.lower()
+            if os.path.isdir(p) and (low == "singe_data" or low.startswith("hypseus_singe_data")) \
+                    and os.path.isdir(os.path.join(p, "00-singe1")):
+                return p
+    return None
+
+
+def _ff_video_stems(path):
+    """Noms des videos citees par un framefile (sans verifier qu'elles existent) ; [] si ce n'en est pas un."""
+    try:
+        lines = open(path, encoding="latin1").read().splitlines()
+    except OSError:
+        return []
+    out = []
+    for l in lines:
+        p = l.strip().split(None, 1)
+        if len(p) == 2 and p[0].lstrip("-").isdigit() and p[1].lower().endswith(VIDEO_EXT):
+            out.append(_snorm(os.path.splitext(os.path.basename(p[1].replace("\\", "/")))[0]))
+    return out
+
+
+def _main_script(d):
+    try:
+        fs = [f for f in sorted(os.listdir(d)) if f.lower().endswith(".singe")]
+    except OSError:
+        return None
+    if not fs:
+        return None
+    base = os.path.basename(os.path.normpath(d)).lower()
+    for f in fs:
+        if os.path.splitext(f)[0].lower() == base:
+            return os.path.join(d, f)
+    return os.path.join(d, fs[0])
+
+
+def _unzip_all(zp, dest):
+    """Extrait un zip (et les zips qu'il contient) une seule fois."""
+    import zipfile
+    mark = os.path.join(dest, ".ok")
+    if os.path.isfile(mark):
+        return
+    os.makedirs(dest, exist_ok=True)
+    with zipfile.ZipFile(zp) as z:
+        for i in z.infolist():
+            low = i.filename.lower()
+            if low.endswith(("/",)) or low.endswith(VIDEO_EXT) or low.endswith(".ogg"):
+                continue                       # videos : pas utiles au paquet
+            z.extract(i, dest)
+    for r, ds, fs in os.walk(dest):
+        for f in fs:
+            if f.lower().endswith(".zip"):
+                _unzip_all(os.path.join(r, f), os.path.join(r, "_" + os.path.splitext(f)[0]))
+    open(mark, "w").close()
+
+
+def singe_catalog(log=print):
+    """[{name, dir, stems, videos, prio, src}] pour tous les jeux Singe du depot."""
+    global _SINGE_CAT
+    if _SINGE_CAT is not None:
+        return _SINGE_CAT
+    cat = []
+    root = singe_data_dir()
+    if not root:
+        _SINGE_CAT = cat
+        return cat
+
+    def add(d, prio, extra_ff=()):
+        if os.path.basename(d).lower() in SINGE_SKIP:
+            return
+        sc = _main_script(d)
+        if not sc:
+            return
+        stems, vids, ents = {_snorm(os.path.basename(d))}, set(), []
+        ffs = [os.path.join(d, f) for f in os.listdir(d) if f.lower().endswith(".txt")] + list(extra_ff)
+        for ff in ffs:
+            v = _ff_video_stems(ff)
+            if v:
+                stems.add(_snorm(os.path.splitext(os.path.basename(ff))[0]))
+                vids.update(v)
+                ents += [e for e in parse_ff_names(ff) if e not in ents]
+        cat.append({"name": os.path.basename(d), "dir": d, "script": sc, "stems": stems, "videos": vids,
+                    "ff": ents, "prio": prio, "src": os.path.relpath(d, root)})
+
+    for top in SINGE_TOPS:
+        tp = os.path.join(root, top)
+        if not os.path.isdir(tp):
+            continue
+        for g in sorted(os.listdir(tp)):
+            gp = os.path.join(tp, g)
+            if os.path.isdir(gp) and g.lower() not in SINGE_SKIP:
+                add(gp, 0)
+    zr = os.path.join(root, "00-zip-roms")
+    cache = os.path.join(root, "_unzipped")
+    zips = []
+    for r, ds, fs in os.walk(zr):
+        zips += [os.path.join(r, f) for f in sorted(fs) if f.lower().endswith(".zip")]
+    if zips and not os.path.isdir(cache):
+        log(f"Singe scripts: first use, unpacking {len(zips)} zipped games (once) ...")
+    for zp in zips:
+        dest = os.path.join(cache, os.path.relpath(os.path.splitext(zp)[0], zr))
+        try:
+            _unzip_all(zp, dest)
+        except Exception as e:
+            log(f"  {os.path.basename(zp)} : {e}")
+            continue
+        side = [os.path.splitext(zp)[0] + ".txt"]
+        side = [s for s in side if os.path.isfile(s)]
+        tops = []
+        for r, ds, fs in os.walk(dest):
+            side += [os.path.join(r, f) for f in fs if f.lower().endswith(".txt")]
+            if os.path.basename(os.path.dirname(r)).lower() == "singe" and _main_script(r):
+                tops.append(r)
+        for d in tops:
+            add(d, 1, side)
+    _SINGE_CAT = cat
+    return cat
+
+
+# meme jeu, montages video differents : script a prendre selon le nombre d'images de la video source
+# meme video sous un autre nom (verifie : wsjr.m2v des paquets MP = johnnyrock.m2v, 60140 images)
+VIDEO_ALIASES = {"wsjr.m2v": {"johnnyrock.m2v"}}
+SINGE_EDITIONS = {
+    "hayate": ((34996, "00-singe2/hayate"), (37435, "00-singe1/hayate")),
+    "timegal": ((56432, "00-singe2/timegal"), (65508, "00-singe1/timegal")),
+}
+_FRAMES = {}
+
+
+def src_frame_count(videos):
+    """Nombre d'images des videos sources (ffprobe), 0 si inconnu."""
+    n = 0
+    for v in videos:
+        k = os.path.normcase(os.path.abspath(v))
+        if k not in _FRAMES:
+            try:
+                r = subprocess.run(("ffprobe", "-v", "error", "-select_streams", "v:0", "-count_packets",
+                                    "-show_entries", "stream=nb_read_packets", "-of", "csv=p=0", v),
+                                   capture_output=True, text=True)
+                _FRAMES[k] = int(r.stdout.split()[0])
+            except (OSError, ValueError, IndexError):
+                _FRAMES[k] = 0
+        if not _FRAMES[k]:
+            return 0
+        n += _FRAMES[k]
+    return n
+
+
+def local_singe_entry(videos):
+    """Scripts Singe livres AVEC la video (zip "singe/<jeu>/..." ou dossier deplie avec <jeu>.singe),
+    dans le dossier de la video ou jusqu'a 2 niveaux au-dessus ; entree comme singe_catalog, ou None."""
+    dirs = []
+    for v in videos:
+        d = os.path.dirname(os.path.abspath(v))
+        for _ in range(3):
+            if d not in dirs:
+                dirs.append(d)
+            d = os.path.dirname(d)
+    for d in dirs:
+        try:
+            names = sorted(os.listdir(d))
+        except OSError:
+            continue
+        # 1) zip du jeu (paquets Hypseus recents : singe/<jeu>/ + singe/Framework/)
+        for f in names:
+            if not f.lower().endswith(".zip"):
+                continue
+            dest = os.path.join(d, "_scripts_" + os.path.splitext(f)[0])
+            try:
+                _unzip_all(os.path.join(d, f), dest)
+            except Exception:
+                continue
+            for r, ds, fs in os.walk(dest):
+                if os.path.basename(os.path.dirname(r)).lower() == "singe" \
+                        and os.path.basename(r).lower() not in SINGE_SKIP and _main_script(r):
+                    return {"name": os.path.basename(r), "dir": r, "script": _main_script(r), "ff": [],
+                            "src": "scripts in " + f}
+        # 2) dossier deplie : <jeu>.singe + Script/ ... (le nom du script fixe les chemins "singe/<jeu>/")
+        scs = [f for f in names if f.lower().endswith(".singe")]
+        if not scs:
+            continue
+        main = os.path.splitext(scs[0])[0]
+        for f in scs:
+            if os.path.isdir(os.path.join(d, os.path.splitext(f)[0])) or os.path.isfile(os.path.join(d, os.path.splitext(f)[0] + ".txt")):
+                main = os.path.splitext(f)[0]
+                break
+        if os.path.basename(d).lower() == main.lower():
+            gd = d
+        else:                                   # copie sous le bon nom (sans les videos)
+            gd = os.path.join(d, "_scripts", main)
+            if not os.path.isdir(gd):
+                shutil.copytree(d, gd, ignore=shutil.ignore_patterns("*.m2v", "*.ogg", "*.mpg", "*.mp4",
+                                                                     "_scripts", "_scripts_*"))
+        root = os.path.dirname(gd)
+        txt = open(_main_script(gd) or os.path.join(gd, scs[0]), encoding="latin1").read()
+        if "framework" in txt.lower() and not os.path.isdir(os.path.join(root, "Framework")):
+            sd = singe_data_dir()
+            fw = os.path.join(sd, "00-singe2", "Framework") if sd else None
+            if fw and os.path.isdir(fw):
+                shutil.copytree(fw, os.path.join(root, "Framework"))
+        return {"name": main, "dir": gd, "script": _main_script(gd), "ff": [], "src": "scripts in " + d}
+    return None
+
+
+def singe_match(gid, stem=None, videos=(), frames=0):
+    """Jeu Singe pour un identifiant / nom de framefile / videos ; None sinon. Ordre : version validee
+    sur la console (SINGE_PREFER), scripts livres avec la video, montage (SINGE_EDITIONS), depot."""
+    ce = catalog_entry(gid) if gid else None
+    if ce and ce[4] in ROM_KINDS:
+        return None                             # jeu a ROM : driver du core
+    cat = singe_catalog()
+    keys = [k for k in (_snorm(gid) if gid else "", _snorm(stem) if stem else "") if k]
+    if ce:
+        keys.append(_snorm(ce[0]))
+    if not keys and not videos:
+        return None
+    def by_src(want):
+        return next((e for e in cat if e["src"].replace("\\", "/").lower() == want), None)
+
+    names = {os.path.basename(v).lower() for v in videos}
+
+    def fits(e):
+        """les videos de l'utilisateur sont celles du framefile de ce script"""
+        if not names or not e.get("ff"):
+            return True
+        want = set()
+        for _, n in e["ff"]:
+            b = os.path.basename(n).lower()
+            want |= {b} | VIDEO_ALIASES.get(b, set())
+        return names <= want
+
+    # 1) montage reconnu au nombre d'images (Time Gal / Hayate : Singe 1 ou Framework)
+    for k in keys:
+        eds = SINGE_EDITIONS.get(k)
+        if not eds:
+            continue
+        nf = frames or (src_frame_count(videos) if videos else 0)
+        best = min(eds, key=lambda x: abs(x[0] - nf)) if nf else None
+        if best and abs(best[0] - nf) <= best[0] * 0.03:
+            if not best[1].startswith("00-singe1") and videos:
+                loc = local_singe_entry(videos)     # scripts livres avec ce montage
+                if loc:
+                    return loc
+            e = by_src(best[1])
+            if e:
+                return e
+    # 2) version validee sur la console, si la video est bien celle qu'elle attend
+    for k in keys:
+        want = SINGE_PREFER.get(k)
+        e = by_src(want) if want else None
+        if e and fits(e) and not (k in SINGE_EDITIONS and videos):
+            return e
+    # 3) scripts livres avec la video
+    if videos:
+        e = local_singe_entry(videos)
+        if e:
+            return e
+    if not cat:
+        return None
+    for k in keys:
+        hits = [e for e in cat if k in e["stems"]]
+        good = [e for e in hits if fits(e)]
+        if good or hits:
+            return sorted(good or hits, key=lambda e: e["prio"])[0]
+    vs = {_snorm(os.path.splitext(os.path.basename(v))[0]) for v in videos}
+    if vs:
+        best, score = None, 0.0
+        for e in cat:
+            if not e["videos"]:
+                continue
+            s = len(vs & e["videos"]) / len(vs | e["videos"])
+            if s > score or (s == score and best and e["prio"] < best["prio"]):
+                best, score = e, s
+        if best and score >= 0.6:
+            return best
+    return None
+
+
+def _singe_zip_video(base, dest):
+    """Video (+ son .ogg du meme nom) prise dans les zips de singe_data/00-zip-roms ; chemin ou None."""
+    import zipfile
+    root = singe_data_dir()
+    if not root:
+        return None
+    want = (base.lower(), os.path.splitext(base)[0].lower() + ".ogg")
+    for r, ds, fs in os.walk(os.path.join(root, "00-zip-roms")):
+        for f in fs:
+            if not f.lower().endswith(".zip"):
+                continue
+            try:
+                with zipfile.ZipFile(os.path.join(r, f)) as z:
+                    hits = [i for i in z.infolist() if os.path.basename(i.filename).lower() in want]
+                    if not any(os.path.basename(i.filename).lower() == want[0] for i in hits):
+                        continue
+                    os.makedirs(dest, exist_ok=True)
+                    for i in hits:
+                        with z.open(i) as src, open(os.path.join(dest, os.path.basename(i.filename)), "wb") as dst:
+                            shutil.copyfileobj(src, dst)
+                    return _find_file(dest, base)
+            except (OSError, zipfile.BadZipFile):
+                continue
+    return None
+
+
+def read_gwli(path):
+    """[(disque, index, nombre, fps_milli)] d'un .gwli."""
+    segs = []
+    for l in open(path, encoding="utf-8"):
+        p = l.split()
+        if len(p) == 5 and p[0] == "seg":
+            segs.append(tuple(int(x) for x in p[1:]))
+    return segs
+
+
+def complete_singe_clips(gwld, gid, tit):
+    """.gwld deja converti : ajoute a la fin les clips que le script Singe utilise mais que la video
+    ne contient pas (ex. spacepirates-extra.m2v des paquets MP), et met le .gwli a jour."""
+    gwli = os.path.splitext(gwld)[0] + ".gwli"
+    if not os.path.isfile(gwli):
+        return 0
+    e = singe_match(gid, tit)
+    if not e or not e.get("ff"):
+        return 0
+    segs = read_gwli(gwli)
+    def covered(d):
+        return any(sd <= d < sd + n * f / (OUT_FPS * 1000) for sd, _, n, f in segs)
+    todo = [(d, name) for d, name in e["ff"] if d > 0 and not covered(d + 30)]
+    if not todo:
+        return 0
+    added = 0
+    for d, name in sorted(todo):
+        base = os.path.basename(name)
+        src_dir = os.path.join(TMP_DIR, "singe_extra")
+        vp = _singe_zip_video(base, src_dir)
+        if not vp:
+            print(f"   {tit}: {base} (disc frame {d}) needed by the script, not found in singe_data")
+            continue
+        print(f"Adding to {tit} : {base} at disc frame {d}")
+        g = {"notes": [], "errors": {}, "examples": {}}
+        tmp = os.path.join(TMP_DIR, "extra.gwld")
+        sf = src_fps_milli(vp) or 29970
+        df = disc_fps_for(gid, sf)
+        _convert([(d, vp)], tmp, tmp + ".txt", tmp + ".gwli", gid, g, [sf], [df])
+        nf1, _ = gwld_header(gwld)
+        nf2, _ = gwld_header(tmp)
+        out = gwld + ".new"
+        with open(gwld, "rb") as a, open(tmp, "rb") as b, open(out, "wb") as o:
+            a.seek(16); off1 = struct.unpack(f"<{nf1}I", a.read(4 * nf1))
+            b.seek(16); off2 = struct.unpack(f"<{nf2}I", b.read(4 * nf2))
+            hdr = 16 + 4 * (nf1 + nf2)
+            a.seek(0, 2); size1 = a.tell() - (16 + 4 * nf1)
+            o.write(struct.pack("<4sIIi", b"GWLD", 1, nf1 + nf2, gwld_header(gwld)[1]))
+            o.write(struct.pack(f"<{nf1}I", *[x + 4 * nf2 for x in off1]))
+            o.write(struct.pack(f"<{nf2}I", *[x - (16 + 4 * nf2) + hdr + size1 for x in off2]))
+            a.seek(16 + 4 * nf1); shutil.copyfileobj(a, o, 1 << 22)
+            b.seek(16 + 4 * nf2); shutil.copyfileobj(b, o, 1 << 22)
+        # index : le segment qui deborde sur le clip ajoute s'arrete a son debut
+        new = []
+        for sd, si, n, f in segs:
+            if sd < d < sd + n * f / (OUT_FPS * 1000):
+                n = int((d - sd) * OUT_FPS * 1000 / f)
+            new.append((sd, si, n, f))
+        new += [(sd, si + nf1, n, f) for sd, si, n, f in read_gwli(tmp + ".gwli")]
+        os.replace(out, gwld)
+        write_gwli(gwli, sorted(new), "completed with " + base)
+        segs = sorted(new)
+        added += 1
+        for p in (tmp, tmp + ".txt", tmp + ".gwli"):
+            if os.path.exists(p):
+                os.remove(p)
+    shutil.rmtree(TMP_DIR, ignore_errors=True)
+    return added
+
+
+def singe_extra_clips(gid, stem, cs, g=None):
+    """Clips que le script du jeu Singe utilise mais que le framefile de l'utilisateur ne cite pas
+    (ex. spacepirates-extra.m2v a l'image 64673 des paquets MP) : pris a cote des videos, sinon
+    extraits des zips de singe_data/00-zip-roms. Renvoie cs complete."""
+    e = singe_match(gid, stem, [vp for _, vp in cs])
+    if not e or not e.get("ff") or not cs:
+        return cs
+    have = {os.path.basename(vp).lower() for _, vp in cs}
+    starts = {d for d, _ in cs}
+    vdir = os.path.dirname(cs[-1][1])
+    out = list(cs)
+    for d, name in e["ff"]:
+        base = os.path.basename(name)
+        if base.lower() in have or d in starts or d <= max(starts):
+            continue
+        vp = _find_file(vdir, base) or _singe_zip_video(base, vdir)
+        if vp:
+            out.append((d, vp))
+            have.add(base.lower())
+            print(f"   + {base} at disc frame {d} (used by the Singe script)")
+            if g is not None:
+                g["notes"].append(f"added {base} at disc frame {d} (needed by the Singe script, from {e['src']})")
+        elif g is not None:
+            g["notes"].append(f"the Singe script also needs {base} at disc frame {d}: not found")
+    return sorted(out)
+
+
+def auto_singe_pack(gid, tit, stem, cs, g=None, gwli_path=None, out_dir=OUT_DIR, force=False):
+    """Fabrique <tit>.gwlp si la video convertie est un jeu Singe du depot."""
+    frames = 0
+    gp = gwli_path or os.path.join(out_dir, tit + ".gwli")
+    if not cs and os.path.isfile(gp):
+        frames = int(sum(n * f / (OUT_FPS * 1000) for _, _, n, f in read_gwli(gp)))
+    e = singe_match(gid, stem, [vp for _, vp in cs] if cs else (), frames)
+    if not e:
+        return None
+    out = os.path.join(out_dir, tit + ".gwlp")
+    if os.path.exists(out) and not force:
+        if g is not None:
+            g["notes"].append("Singe pack already present: " + out)
+        return out
+    gwli = None
+    for p in ([gwli_path] if gwli_path else []) + [os.path.join(out_dir, tit + ".gwli")]:
+        if p and os.path.isfile(p):
+            gwli = open(p, encoding="utf-8").read()
+            break
+    # jeux en plusieurs parties (Captain Power cpower1-4/gh, Video Driver...) : un script par partie,
+    # du meme nom que le framefile -> chaque partie a son propre paquet
+    if stem and e.get("dir"):
+        for st in (stem, stem.split(" - ")[-1]):          # --singe-auto : titre "Jeu - Titre de la partie"
+            sp = next((os.path.join(r, f) for r, _, fs in os.walk(e["dir"]) for f in fs
+                       if f.lower() == st.lower() + ".singe"), None)
+            if not sp and " - " in stem:
+                sub = stem.split(" - ", 1)[1].lower()
+                sp = next((os.path.join(r, f) for r, _, fs in os.walk(e["dir"]) for f in fs
+                           if f.lower().endswith(".singe") and re.search(
+                               rb'singeSetGameName\(\s*"[^"]*' + re.escape(sub.encode("latin1")) + rb'"',
+                               open(os.path.join(r, f), "rb").read().lower())), None)
+            if sp:
+                e = dict(e, script=sp)
+                break
+    print(f"Singe pack : {tit} <- {e['src']}" + (f" ({os.path.basename(e['script'])})" if e.get("script") else ""))
+    lines = []
+    try:
+        res = pack_singe(e["dir"], tit, out_dir, gwli, e["script"], log=lambda s: lines.append(s))
+    except Exception as ex:
+        if g is not None:
+            g["notes"].append(f"Singe pack FAILED ({e['src']}): {ex}")
+        print(f"   {RED}Singe pack FAILED{RST} : {ex}")
+        return None
+    if g is not None:
+        g["notes"].append(f"Singe pack made from {e['src']} -> {os.path.basename(res)}")
+    print("   " + (lines[-1] if lines else "OK"))
+    return res
+
+
+def run_singe_auto(d, force=False):
+    """--singe-auto : paquets .gwlp manquants pour les .gwld deja convertis d'un dossier."""
+    os.makedirs(OUT_DIR, exist_ok=True)
+    if not singe_data_dir():
+        print("No hypseus_singe_data folder found next to gwld_tool.py (name it singe_data).")
+        return
+    n = 0
+    for fn in sorted(os.listdir(d)):
+        if not fn.lower().endswith(".gwld"):
+            continue
+        tit = os.path.splitext(fn)[0]
+        tp = os.path.join(d, tit + ".txt")
+        gid = open(tp, encoding="utf-8", errors="ignore").read().strip() if os.path.isfile(tp) else tit
+        if os.path.getsize(os.path.join(d, fn)) > 4096:          # pas les petits .gwld "lien"
+            complete_singe_clips(os.path.join(d, fn), gid, tit)
+        if not force and (os.path.isfile(os.path.join(d, tit + ".gwlp")) or os.path.isfile(os.path.join(OUT_DIR, tit + ".gwlp"))):
+            continue
+        if auto_singe_pack(gid, tit, tit, None, gwli_path=os.path.join(d, tit + ".gwli"), force=force):
+            n += 1
+    print(f"\n{n} Singe pack(s) written to {OUT_DIR}\\ : copy them next to their .gwld on the SD card.")
+
+
+# ===========================================================================
+# Doublages (voix francaises, quebecoises...) : dossiers de .ogg par clip, au nom des clips de la
+# version CD-ROM / DVD (a_intro.ogg, b_astart.ogg ... : framefiles 00-singe1 de singe_data).
+# Le son du .gwld deja converti est remplace a l'endroit de chaque clip (place verifiee par
+# correlation avec le son d'origine : musique et bruitages communs) -> "<Titre> (FR).gwld".
+# ===========================================================================
+VOICE_LANGS = (("canad", "FR-CA"), ("quebec", "FR-CA"), ("francais", "FR"), ("french", "FR"), ("_fr", "FR"),
+               ("espanol", "ES"), ("spanish", "ES"), ("deutsch", "DE"), ("german", "DE"), ("ital", "IT"))
+
+
+def voice_lang(folder):
+    low = os.path.basename(os.path.normpath(folder)).lower() + "_"
+    for k, tag in VOICE_LANGS:
+        if k in low or (k == "_fr" and re.search(r"[ _\-]fr[ _\-]", low)):
+            return tag
+    return "VO2"
+
+
+def voice_folders(root):
+    """Dossiers ne contenant que des .ogg (au moins 3) sous root."""
+    out = []
+    for r, ds, fs in os.walk(root):
+        oggs = [f for f in fs if f.lower().endswith(".ogg")]
+        if len(oggs) >= 3 and not any(f.lower().endswith(VIDEO_EXT) for f in fs):
+            out.append(r)
+    return out
+
+
+def _clip_framefiles():
+    """{id: {nom de clip sans extension: image disque}} d'apres les framefiles a clips de singe_data."""
+    res = {}
+    root = singe_data_dir()
+    if not root:
+        return res
+    for top in ("00-singe1",):
+        tp = os.path.join(root, top)
+        if not os.path.isdir(tp):
+            continue
+        for g in os.listdir(tp):
+            ff = os.path.join(tp, g, g + ".txt")
+            if not os.path.isfile(ff):
+                continue
+            m = {}
+            for l in open(ff, encoding="latin1").read().splitlines():
+                p = l.strip().split(None, 1)
+                if len(p) == 2 and p[0].lstrip("-").isdigit() and p[1].lower().endswith(VIDEO_EXT):
+                    m[os.path.splitext(os.path.basename(p[1].replace("\\", "/")))[0].lower()] = int(p[0])
+            if len(m) > 3:
+                res[g.lower()] = m
+    return res
+
+
+def voice_game(folder):
+    """(id, clips {nom: image}) du jeu d'un dossier de voix : par les noms des .ogg, sinon par le nom du dossier."""
+    names = {os.path.splitext(f)[0].lower() for f in os.listdir(folder) if f.lower().endswith(".ogg")}
+    best, score = None, 0.0
+    for gid, m in _clip_framefiles().items():
+        s = len(names & set(m)) / max(1, len(names))
+        if s > score:
+            best, score = gid, s
+    fname = re.sub(r"(?i)(?:[ _\-]*(?:francais|french|canadien|quebec(?:ois)?|fr|ca|vf|voix|voices?|[0-9]))*$", "",
+                   os.path.basename(os.path.normpath(folder)))
+    hit = known_norm(fname)
+    if best and score >= 0.5:
+        if not hit or hit[0] == best or (catalog_entry(best) and catalog_entry(best)[0] == hit[0]):
+            return best, _clip_framefiles()[best]
+    if hit:
+        return hit[0], _clip_framefiles().get(hit[0], {})
+    return None, {}
+
+
+def _gwld_pcm(path):
+    """(offsets des images, son mono int16 complet) d'un .gwld."""
+    import numpy as np
+    nf, _ = gwld_header(path)
+    with open(path, "rb") as f:
+        f.seek(16)
+        offs = struct.unpack(f"<{nf}I", f.read(4 * nf))
+        pcm = np.zeros(nf * SMP, np.int16)
+        for i, o in enumerate(offs):
+            f.seek(o)
+            n = struct.unpack("<I", f.read(4))[0]
+            f.seek(n, 1)
+            pcm[i * SMP:(i + 1) * SMP] = np.frombuffer(f.read(SMP * 2), np.int16)
+    return offs, pcm
+
+
+def _ncc_unused(a, b):
+    import numpy as np
+    a = a.astype(np.float64); b = b.astype(np.float64)
+    a -= a.mean(); b -= b.mean()
+    d = np.sqrt((a * a).sum() * (b * b).sum())
+    return float((a * b).sum() / d) if d > 0 else 0.0
+
+
+VOICE_D = 110                                   # enveloppe : 1 point toutes les 5 ms
+
+
+def _env(x):
+    import numpy as np
+    D = VOICE_D
+    return np.abs(x[: len(x) // D * D].astype(np.float32)).reshape(-1, D).mean(1)
+
+
+def _env_search(E, ce, lo, hi):
+    """(position, score) de la meilleure correlation de l'enveloppe ce dans E[lo:hi] (indices d'enveloppe)."""
+    import numpy as np
+    lo = max(0, lo); hi = min(len(E) - len(ce), hi)
+    if hi < lo or len(ce) < 20 or ce.std() == 0:
+        return None, 0.0
+    seg = E[lo: hi + len(ce)].astype(np.float64)
+    c = (ce - ce.mean()).astype(np.float64)
+    n = 1 << int(np.ceil(np.log2(len(seg) + len(c))))
+    num = np.fft.irfft(np.fft.rfft(seg, n) * np.conj(np.fft.rfft(c, n)), n)[: len(seg) - len(c) + 1]
+    cs = np.concatenate(([0.0], np.cumsum(seg))); cs2 = np.concatenate(([0.0], np.cumsum(seg * seg)))
+    L = len(c)
+    sm = cs[L:] - cs[:-L]; sv = cs2[L:] - cs2[:-L] - sm * sm / L
+    r = num / np.sqrt(np.maximum(sv, 1e-9) * (c * c).sum())
+    k = int(np.argmax(r))
+    return lo + k, float(r[k])
+
+
+def _env_peaks(E, ce, k=8):
+    """Les k meilleures positions (indices d'enveloppe, score) de ce dans E, espacees d'au moins len(ce)/2."""
+    import numpy as np
+    if len(ce) < 20 or ce.std() == 0 or len(E) <= len(ce):
+        return []
+    seg = E.astype(np.float64)
+    c = (ce - ce.mean()).astype(np.float64)
+    n = 1 << int(np.ceil(np.log2(len(seg) + len(c))))
+    num = np.fft.irfft(np.fft.rfft(seg, n) * np.conj(np.fft.rfft(c, n)), n)[: len(seg) - len(c) + 1]
+    cs = np.concatenate(([0.0], np.cumsum(seg))); cs2 = np.concatenate(([0.0], np.cumsum(seg * seg)))
+    L = len(c)
+    sm = cs[L:] - cs[:-L]; sv = cs2[L:] - cs2[:-L] - sm * sm / L
+    r = num / np.sqrt(np.maximum(sv, 1e-9) * (c * c).sum())
+    out = []
+    for _ in range(k):
+        i = int(np.argmax(r))
+        if r[i] < 0.3:
+            break
+        out.append((i, float(r[i])))
+        r[max(0, i - L // 2): i + L // 2 + 1] = -1
+    return out
+
+
+def apply_voices(folder, gwld, out_dir=None, log=print, peers=()):
+    """Ecrit '<titre> (LANGUE).gwld' (+ .gwli/.gwlp/.txt copies) avec le son du dossier de voix.
+    Place de chaque clip : framefile CD-ROM (00-singe1) puis correlation des enveloppes avec le son
+    d'origine (musique / bruitages communs) ; un clip qu'on ne sait pas placer surement reste d'origine."""
+    import numpy as np
+    gid, clips = voice_game(folder)
+    tag = voice_lang(folder)
+    base = os.path.splitext(gwld)[0]
+    tit = os.path.basename(base)
+    out_dir = out_dir or os.path.dirname(os.path.abspath(gwld))
+    out = os.path.join(out_dir, f"{tit} ({tag}).gwld")
+    segs = read_gwli(base + ".gwli") if os.path.isfile(base + ".gwli") else []
+    # index a 59,94 dont les segments font en fait 29,97 (comme la correction du core au chargement)
+    fixed = []
+    for k, (sd, si, n, f) in enumerate(segs):
+        if f == 59940 and k + 1 < len(segs):
+            gap = segs[k + 1][0] - sd
+            if abs(gap - n * 29.97 / OUT_FPS) < abs(gap - n * 59.94 / OUT_FPS):
+                f = 29970
+        elif f == 59940 and fixed and fixed[-1][3] == 29970:
+            f = 29970
+        fixed.append((sd, si, n, f))
+    segs = fixed
+    log(f"Voices {os.path.basename(folder)} -> {os.path.basename(out)}  (game {gid}, {len(clips)} known clips)")
+    os.makedirs(TMP_DIR, exist_ok=True)
+    offs, pcm = _gwld_pcm(gwld)
+    E = _env(pcm)
+    D = VOICE_D
+    starts = sorted(clips.values())
+    seg_starts = {sd for sd, _, _, _ in segs}
+
+    def disc_to_sample(d):
+        best = None                              # dernier segment commencant avant d (bords arrondis)
+        for sd, si, n, f in segs:
+            if sd <= d < sd + n * f / (OUT_FPS * 1000) + 1 and (best is None or sd >= best[0]):
+                best = (sd, si, n, f)
+        if best is None:
+            return None
+        sd, si, n, f = best
+        return int((si + (d - sd) * OUT_FPS * 1000 / f) * SMP)
+
+    def seg_end(pos):
+        for sd, si, n, f in segs:
+            if si * SMP <= pos < (si + n) * SMP:
+                return (si + n) * SMP
+        return len(pcm)
+
+    g = {"notes": [], "errors": {}, "examples": {}}
+    items = []
+    for fn in sorted(os.listdir(folder)):
+        if not fn.lower().endswith(".ogg"):
+            continue
+        name = os.path.splitext(fn)[0].lower()
+        raw, _ = decode_mono(os.path.join(folder, fn), g, fn)
+        clip = np.frombuffer(raw, np.int16)
+        if len(clip) < SR // 4:
+            continue
+        d = clips.get(name)
+        guess = disc_to_sample(d) if d is not None else None
+        exact = d is not None and d in seg_starts          # .gwld fait des memes clips : place exacte
+        ce = _env(clip[: 30 * SR])
+        if exact:
+            pos, sc = _env_search(E, ce, guess // D - 20, guess // D + 20)
+            item = dict(fn=fn, d=d, clip=clip, guess=guess, pos=guess, score=sc, how="clip")
+        elif guess is not None:
+            pos, sc = _env_search(E, ce, guess // D - 3 * SR // D, guess // D + 3 * SR // D)
+            item = dict(fn=fn, d=d, clip=clip, guess=guess, pos=None if pos is None else pos * D, score=sc, how="near")
+        else:
+            pk = [(p * D, sc) for p, sc in _env_peaks(E, ce)]
+            # meme clip dans une autre langue (dossier voisin) : ses meilleures places confirment les notres
+            pp = []
+            for pf in peers:
+                q = os.path.join(pf, fn)
+                if os.path.isfile(q):
+                    praw, _ = decode_mono(q, g, fn)
+                    pp += [p * D for p, sc in _env_peaks(E, _env(np.frombuffer(praw, np.int16)[: 30 * SR])) if sc >= 0.4]
+            conf = [(p, sc) for p, sc in pk if any(abs(p - x) <= SR * 3 // 10 for x in pp)]
+            pos, sc = pk[0] if pk else (None, 0.0)
+            item = dict(fn=fn, d=d, clip=clip, guess=None, pos=pos, score=sc, how="search", peaks=pk, conf=conf)
+        items.append(item)
+    # decalage framefile -> video, appris des clips surs, pour les clips faibles (dialogue seul)
+    strong = sorted((it["d"], it["pos"] - it["guess"]) for it in items
+                    if it["how"] == "near" and it["pos"] is not None and it["score"] >= 0.6)
+    placed, skipped = [], []
+    for it in items:
+        if it["how"] == "near" and it["score"] < 0.6:
+            lo = [o for dd, o in strong if dd <= it["d"]][-1:]
+            hi = [o for dd, o in strong if dd >= it["d"]][:1]
+            if lo and hi and abs(lo[0] - hi[0]) <= SR // 4:
+                it["pos"] = it["guess"] + (lo[0] + hi[0]) // 2
+                it["how"] = "interp"
+                placed.append(it)
+                continue
+            # montage different a cet endroit (ex. duels de la version 2 joueurs) : recherche entre
+            # les deux clips surs voisins
+            a = max([dd for dd, o in strong if dd <= it["d"]] or [0])
+            b = min([dd for dd, o in strong if dd >= it["d"]] or [10 ** 7])
+            pa = disc_to_sample(a) or 0
+            pb = disc_to_sample(b) or len(pcm)
+            pos, sc = _env_search(E, _env(it["clip"][: 30 * SR]), pa // D, pb // D)
+            if pos is not None and sc >= 0.75:            # duels : clips tres semblables entre eux
+                it.update(pos=pos * D, score=sc, how="region", d=None)
+            else:
+                skipped.append(f"{it['fn']} (match {it['score']:.2f}, video differs here?)")
+                continue
+        if it["how"] == "search":
+            continue                                   # voir plus bas
+        placed.append(it)
+    # clips cherches dans toute la video (pas de framefile) : surs d'abord (>= 0.6, sans chevaucher un
+    # clip deja place), puis ceux qui s'enchainent exactement (+/- 0,2 s) avant/apres un clip place
+    # (videos faites de clips mis bout a bout, ex. Mad Dog HD)
+    srch = [it for it in items if it["how"] == "search" and it["pos"] is not None]
+
+    def fits_at(it, pos):
+        L = len(it["clip"])
+        if seg_end(pos) - pos < 0.95 * L:
+            return False
+        return all(pos + L <= q["pos"] + SR * 3 // 10 or pos >= q["pos"] + len(q["clip"]) - SR * 3 // 10 for q in placed)
+
+    for it in sorted(srch, key=lambda x: -x["score"]):
+        if it["score"] >= 0.75 and fits_at(it, it["pos"]):
+            placed.append(it)
+            continue
+        for p, sc in it["conf"]:                       # confirme par l'autre langue
+            if sc >= 0.45 and fits_at(it, p):
+                it.update(pos=p, score=sc, how="both")
+                placed.append(it)
+                break
+    tol = SR * 15 // 100
+    changed = True
+    while changed:
+        changed = False
+        for it in srch:
+            if it in placed:
+                continue
+            for pos, sc in it["peaks"]:
+                L = len(it["clip"])
+                if any(abs(pos - (q["pos"] + len(q["clip"]))) <= tol or abs(pos + L - q["pos"]) <= tol for q in placed)                         and fits_at(it, pos):
+                    it.update(pos=pos, score=sc, how="chain")
+                    placed.append(it)
+                    changed = True
+                    break
+    # coherence : un clip cherche n'est garde que s'il est long et sur, ou colle exactement (+/- 0,25 s) a un
+    # clip voisin garde (les clips courts semblables - morts, bouteilles - se confondent sinon)
+    keep_tol = SR * 15 // 100
+    while True:
+        drop = []
+        for it in placed:
+            if it["how"] not in ("search", "both", "chain"):
+                continue
+            if len(it["clip"]) >= 30 * SR and it["score"] >= 0.6:
+                continue
+            e = it["pos"] + len(it["clip"])
+            if not any(q is not it and (abs(q["pos"] - e) <= keep_tol or abs(q["pos"] + len(q["clip"]) - it["pos"]) <= keep_tol)
+                       for q in placed):
+                drop.append(it)
+        if not drop:
+            break
+        placed = [q for q in placed if q not in drop]
+    for it in srch:
+        if it not in placed:
+            skipped.append(f"{it['fn']} (not found, best match {it['score']:.2f})")
+    new = pcm.copy()
+    for it in sorted(placed, key=lambda x: x["pos"]):
+        pos, clip = it["pos"], it["clip"]
+        L = min(len(clip), seg_end(pos) - pos, len(new) - pos)
+        if it["d"] is not None:
+            nxt = [s for s in starts if s > it["d"]]
+            e = disc_to_sample(nxt[0]) if nxt else None
+            if e is not None and it["guess"] is not None and e > it["guess"]:
+                L = min(L, e - it["guess"])
+        o = pcm[pos:pos + L].astype(np.float32)
+        c = clip[:L].astype(np.float32)
+        gain = float(np.clip(np.sqrt((o * o).mean() / max((c * c).mean(), 1.0)), 0.25, 4.0)) if L > SR else 1.0
+        new[pos:pos + L] = np.clip(c * gain, -32768, 32767).astype(np.int16)
+        log(f"   {it['fn']:26s} at {pos / SMP / OUT_FPS:8.2f} s  {L / SR:6.1f} s  match {it['score']:.2f}  {it['how']}")
+    for b in skipped:
+        log("   NOT PLACED (original sound kept): " + b)
+    if not placed:
+        log("   nothing placed: no file written")
+        return None
+    shutil.copyfile(gwld, out + ".tmp")
+    with open(out + ".tmp", "r+b") as f:
+        changed = np.nonzero((new != pcm).reshape(-1, SMP).any(1))[0]
+        for i in changed:
+            f.seek(offs[i])
+            n = struct.unpack("<I", f.read(4))[0]
+            f.seek(n, 1)
+            f.write(new[i * SMP:(i + 1) * SMP].tobytes())
+    os.replace(out + ".tmp", out)
+    for ext in (".gwli", ".gwlp", ".txt"):
+        if os.path.isfile(base + ext):
+            shutil.copyfile(base + ext, os.path.join(out_dir, f"{tit} ({tag}){ext}"))
+    shutil.rmtree(TMP_DIR, ignore_errors=True)
+    log(f"   {len(placed)} clip(s) placed, {len(skipped)} kept original -> {out}")
+    return out
+
+
+def run_voices(src, gwld_dir):
+    """--voices <dossier(s) de voix> <dossier des .gwld> : une version doublee par dossier de voix."""
+    for vf in voice_folders(src):
+        gid, _ = voice_game(vf)
+        if not gid:
+            print(f"{vf}: game not recognised (name the folder after the game)")
+            continue
+        cands = []
+        for fn in sorted(os.listdir(gwld_dir)):
+            if fn.lower().endswith(".gwld") and "(" not in fn:
+                tp = os.path.join(gwld_dir, os.path.splitext(fn)[0] + ".txt")
+                t = open(tp, encoding="utf-8", errors="ignore").read().strip().lower() if os.path.isfile(tp) else ""
+                ce = catalog_entry(t)
+                if t == gid or (ce and ce[0] == gid):
+                    cands.append(os.path.join(gwld_dir, fn))
+        if not cands:
+            print(f"{vf}: no converted .gwld of '{gid}' in {gwld_dir}")
+            continue
+        peers = [o for o in voice_folders(src) if o != vf and voice_game(o)[0] == gid]
+        apply_voices(vf, cands[0], OUT_DIR, peers=peers)
+
+
 if __name__ == "__main__":
     if "--singe" in sys.argv:
         def opt(name, default=None):
@@ -2802,6 +4350,13 @@ if __name__ == "__main__":
         os.makedirs(OUT_DIR, exist_ok=True)
         print("Paquet Singe :", title)
         pack_singe(gdir, title, OUT_DIR, gwli, script)
+    elif "--voices" in sys.argv:
+        i = sys.argv.index("--voices")
+        os.makedirs(OUT_DIR, exist_ok=True)
+        run_voices(sys.argv[i + 1], sys.argv[i + 2] if len(sys.argv) > i + 2 else OUT_DIR)
+    elif "--singe-auto" in sys.argv:
+        args = [a for a in sys.argv[1:] if not a.startswith("--")]
+        run_singe_auto(args[0] if args else OUT_DIR, "--force" in sys.argv)
     elif "--cadence" in sys.argv:
         args = [a for a in sys.argv[1:] if not a.startswith("--")]
         if not args:

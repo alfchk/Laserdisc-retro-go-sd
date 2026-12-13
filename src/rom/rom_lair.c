@@ -80,6 +80,11 @@ static const game_t *g;
 static bool use_brd;            /* jeu d'une autre carte (rom_boards.c) */
 static bool     show_scores = true;
 static uint32_t dbg_fields;
+/* mise sous tension : le LD-V1000 met de longues secondes a lancer le disque ; le programme envoie PLAY puis
+   cherche l'image 323 ~15 s plus tard. Sans ce delai on voyait le logo du debut du disque, puis encore
+   le logo + l'intro (titre en double). Ecran noir et muet jusqu'a la premiere recherche. */
+static bool spun_up;
+static uint16_t spin_fields;   /* 1er PLAY : le LD-V1000 met le disque en rotation (~10 s) avant de lire */
 
 /* ------------------------------------------------------------------ */
 /* LD-V1000                                                            */
@@ -157,6 +162,9 @@ static void ldv_write(uint8_t v)
         s.out = 0x54;
         break;
     case 0xFD:                                                   /* play       */
+        /* mise en rotation puis lecture du debut du disque jusqu au SEARCH du programme (~945 trames apres PLAY) :
+           Space Ace (titre 148) 10 s -> arret a 138 ; Dragons Lair (tests 151-300, titre 323) 3,3 s -> ~298 */
+        if (!spun_up && !spin_fields) spin_fields = (g && g->ace) ? 600 : 200;
         s.playing = 1;
         s.spd_num = s.spd_den = 1;
         s.temp_mute = 0;
@@ -167,6 +175,7 @@ static void ldv_write(uint8_t v)
         s.out = 0x65;
         break;
     case 0xF7:                                                   /* search     */
+        spun_up = true; spin_fields = 0;
         s.frame = ldv_number();
         s.playing = 0;
         s.spd_acc = 0;
@@ -197,6 +206,7 @@ static void ldv_field(void)
 {
     lair_fields++;
     if (!s.playing) return;
+    if (spin_fields) { if (--spin_fields == 0) spun_up = true; return; }
     s.spd_acc += (uint32_t)DISC_MILLI * s.spd_num;
     while (s.spd_acc >= 59940u * s.spd_den) { s.frame++; s.spd_acc -= 59940u * s.spd_den; }
 }
@@ -381,11 +391,11 @@ bool rom_start(const char *id, const char *bios_dir, char *err, int errlen)
     use_brd = false;
     if (!g) {
         if (brd_supported(id)) { use_brd = true; return brd_start(id, bios_dir, err, errlen); }
-        snprintf(err, errlen, "jeu %s inconnu", id);
+        snprintf(err, errlen, "unknown game %s", id);
         return false;
     }
     if (!mem) mem = (uint8_t *)gw_malloc(0x10000);
-    if (!mem) { snprintf(err, errlen, "memoire insuffisante"); return false; }
+    if (!mem) { snprintf(err, errlen, "not enough memory"); return false; }
     memset(mem, 0, 0x10000);
 
     char dir[200];
@@ -395,13 +405,13 @@ bool rom_start(const char *id, const char *bios_dir, char *err, int errlen)
         FILE *f = rom_open_ci(dir, g->f[i].file);
         if (!f && g->ace) { char d2[200]; snprintf(d2, sizeof(d2), "%s/ace", bios_dir); f = rom_open_ci(d2, g->f[i].file); }
         if (!f && !g->ace) { char d2[200]; snprintf(d2, sizeof(d2), "%s/lair", bios_dir); f = rom_open_ci(d2, g->f[i].file); }
-        if (!f) { snprintf(err, errlen, "ROM manquante : %s/%s", dir, g->f[i].file); return false; }
+        if (!f) { snprintf(err, errlen, "missing ROM: %s/%s", dir, g->f[i].file); return false; }
         size_t r = fread(mem + g->f[i].addr, 1, 0x2000, f);
         fclose(f);
-        if (r != 0x2000) { snprintf(err, errlen, "ROM trop courte : %s", g->f[i].file); return false; }
+        if (r != 0x2000) { snprintf(err, errlen, "ROM too short: %s", g->f[i].file); return false; }
     }
 
-    memset(&s, 0, sizeof(s));
+    memset(&s, 0, sizeof(s)); spun_up = false; spin_fields = 0;
     s.out = 0xFC;                 /* parque et pret */
     s.audio1 = s.audio2 = 1;
     s.spd_num = s.spd_den = 1;
@@ -478,7 +488,18 @@ void rom_run_tick(uint32_t out_fps_milli)
 }
 
 int32_t rom_disc_frame(void) { return use_brd ? brd_disc_frame() : s.frame; }
-bool rom_disc_audio_on(void) { if (use_brd) return brd_disc_audio_on(); return s.playing && !s.temp_mute && (s.audio1 || s.audio2); }
+/* lecture accelere (LD-V1000 A4-A7, GP World en course) : afficher l'image exacte, sans lissage */
+bool rom_disc_fast(void) { return use_brd && brd_disc_fast(); }
+bool brd_music(void);
+int brd_disc_lane(void);
+int rom_disc_lane(void) { return use_brd ? brd_disc_lane() : 0; }
+bool rom_music(void) { return use_brd && brd_music(); }
+uint8_t rom_overlay_slow(void) { return use_brd ? brd_overlay_slow() : 0; }
+/* Mise sous tension : le programme fait son test de RAM (~19 s, sur les afficheurs de score) avant d'envoyer PLAY.
+   L'ecran montre l'image 0 du disque ("BEGIN DIAGNOSTICS - RAM TEST IN PROGRESS"), fixe et muette, jusqu'a ce
+   que le lecteur lise (PLAY + mise en rotation) : puis tests, pieces, titre une seule fois. */
+bool rom_disc_blank(void) { return false; }
+bool rom_disc_audio_on(void) { if (use_brd) return brd_disc_audio_on(); return spun_up && s.playing && !s.temp_mute && (s.audio1 || s.audio2); }
 void rom_toggle_scores(void) { show_scores = !show_scores; }
 uint16_t rom_debug_pc(void) { return use_brd ? brd_debug_pc() : cpu.pc; }
 void rom_draw_overlay(uint16_t *fb) { if (use_brd) brd_draw_overlay(fb); }
@@ -515,7 +536,7 @@ void rom_state_save(uint8_t *d)
 bool rom_state_load(const uint8_t *d, uint32_t n)
 {
     if (use_brd || !mem || n != rom_state_size()) return false;
-    memcpy(&s, d, sizeof(s)); d += sizeof(s);
+    memcpy(&s, d, sizeof(s)); d += sizeof(s); spun_up = true;
     memcpy(&cpu, d, sizeof(cpu)); d += sizeof(cpu);
     cpu_bind();
     memcpy(mem + 0xA000, d, 0x1000); d += 0x1000;

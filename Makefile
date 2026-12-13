@@ -30,7 +30,13 @@ src/rom/z80.c \
 src/rom/rom_boards.c \
 src/rom/m6502.c \
 src/rom/m6809.c \
+src/rom/m68k.c \
+src/rom/cubeq.c \
+src/rom/cubeqst.c \
 src/rom/psg.c \
+src/rom/ssi263.c \
+src/rom/tms5220.c \
+src/rom/tqvoice.c \
 src/rom/i86.c \
 src/singe/tlsf.c \
 $(sort $(wildcard src/singe/lua/*.c))

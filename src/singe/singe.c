@@ -11,8 +11,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 
 #include "gw_singe.h"
+void wdog_busy(void);      /* wdog_refresh + silence si le calcul dure (main.c) */
 void wdog_refresh(void);   /* chien de garde WWDG (~0,2 s) : a rafraichir pendant les longs calculs */
 #include "lua.h"
 #include "lauxlib.h"
@@ -56,13 +58,20 @@ static bool running = false, quit_req = false;
 static char err_msg[160];
 volatile char singe_last_file[64] __attribute__((used));   /* sonde : dernier dofile */
 static uint32_t ticks = 0;
+static uint32_t choose_tick;
 
 static float disc_pos = 0, disc_fps = 29.97f;
 static bool  disc_play = false, disc_seeked = false;
 static bool  aud_l = true, aud_r = true;
 
-static int   ovl_w = 360, ovl_h = 240;
-static float sx = SCR_W / 360.0f, sy = 1.0f;
+/* Taille de l'overlay comme Hypseus : 320x240 pendant le chargement du script ; a chaque image
+   (repaint) la taille demandee par setOverlaySize/setOverlayResolution, sinon la moitie de la video
+   (360x240). Les scripts qui lisent overlayGetWidth() au chargement (resX des jeux ALG) recoivent
+   donc 320 alors que l'overlay fait 360 : leurs zones de tir sont calees sur la video comme cela.
+   Avant : resX = 360 -> zones de Gallagher decalees de x1,125 (bouteilles touchees a cote). */
+static int   ovl_w = 320, ovl_h = 240;
+static int   want_w = 360, want_h = 240;
+static float sx = SCR_W / 320.0f, sy = 1.0f;
 static uint16_t *g_fb = NULL;           /* NULL = pas de dessin cette image */
 
 static uint8_t fg_r = 255, fg_g = 255, fg_b = 255, fg_a = 255;
@@ -88,17 +97,24 @@ static void fail(const char *fmt, const char *a)
 
 /* Memoire : Lua 5.1 ne collecte pas de lui-meme quand l'arene est pleine. Les chargements
    faits depuis l'API (images, polices, glyphes) refont une collecte complete puis reessaient. */
+extern bool (*singe_lowmem_hook)(void);
+static bool spr_text_drop_idle(void);
 static void *gw_malloc_gc(size_t n)
 {
     void *p = gw_malloc(n);
-    if (!p && L) { wdog_refresh(); lua_gc(L, LUA_GCCOLLECT, 0); wdog_refresh(); p = gw_malloc(n); }
+    if (!p && L) { wdog_busy(); lua_gc(L, LUA_GCCOLLECT, 0); wdog_busy(); p = gw_malloc(n); }
+    while (!p && singe_lowmem_hook && singe_lowmem_hook()) p = gw_malloc(n);   /* index video dense rendu */
+    if (!p && spr_text_drop_idle()) p = gw_malloc(n);                           /* pixels des textes non dessines a ce tour */
     if (!p) { extern volatile int32_t singe_dbg[8]; singe_dbg[2] = 0x7000000 | (int32_t)n; }
     return p;
 }
 static uint8_t *gwlp_load_gc(int e, uint32_t *sz)
 {
     uint8_t *p = gwlp_load(e, sz);
-    if (!p && L) { lua_gc(L, LUA_GCCOLLECT, 0); p = gwlp_load(e, sz); }
+    if (!p && L) { wdog_busy(); lua_gc(L, LUA_GCCOLLECT, 0); wdog_busy(); p = gwlp_load(e, sz); }
+    while (!p && singe_lowmem_hook && singe_lowmem_hook()) p = gwlp_load(e, sz);   /* index video dense rendu */
+    if (!p && spr_text_drop_idle()) p = gwlp_load(e, sz);                           /* pixels des textes inactifs */
+    if (!p) { extern volatile int32_t singe_dbg[8]; singe_dbg[2] = 0x5000000 | (e & 0xFFFF); }   /* image non chargee */
     return p;
 }
 
@@ -173,7 +189,7 @@ static inline void spr_put(const spr_t *s, uint16_t *d, uint8_t v)
 /* dessine les colonnes [x0, x0+cw) de l'image stockee dans le rectangle ecran (dx,dy,dw,dh) */
 static void spr_draw_part(const spr_t *s, int x0, int cw, int dx, int dy, int dw, int dh)
 {
-    if (!g_fb || dw <= 0 || dh <= 0 || cw <= 0 || !s->sh) return;
+    if (!g_fb || dw <= 0 || dh <= 0 || cw <= 0 || !s->sh || !s->pix) return;
     for (int y = 0; y < dh; y++) {
         int Y = dy + y;
         if (Y < 0 || Y >= SCR_H) continue;
@@ -200,7 +216,7 @@ static float dsin(int d)
 /* version tournee (spriteRotate) : rotation autour du centre du rectangle, plus proche voisin */
 static void spr_draw_rot(const spr_t *s, int x0, int cw, int dx, int dy, int dw, int dh, int deg)
 {
-    if (!g_fb || dw <= 0 || dh <= 0 || cw <= 0 || !s->sh) return;
+    if (!g_fb || dw <= 0 || dh <= 0 || cw <= 0 || !s->sh || !s->pix) return;
     float c = dsin(deg + 90), sn = dsin(deg);
     float cx = dx + dw * 0.5f, cy = dy + dh * 0.5f;
     int half = (dw > dh ? dw : dh) * 3 / 4 + 1;            /* >= demi-diagonale */
@@ -211,8 +227,11 @@ static void spr_draw_rot(const spr_t *s, int x0, int cw, int dx, int dy, int dw,
             if (X < 0 || X >= SCR_W) continue;
             float px = X + 0.5f - cx, py = Y + 0.5f - cy;
             float u = c * px + sn * py + dw * 0.5f, v = -sn * px + c * py + dh * 0.5f;   /* repere de l'image */
-            if (u < 0 || v < 0 || u >= dw || v >= dh) continue;
-            int sxx = (int)u * cw / dw, syy = (int)v * s->sh / dh;
+            if (!(u >= 0 && v >= 0)) continue;
+            int iu = (int)u, iv = (int)v;                        /* bornes testees sur les entiers */
+            if (iu < 0 || iv < 0 || iu >= dw || iv >= dh) continue;
+            int sxx = iu * cw / dw, syy = iv * s->sh / dh;
+            if (sxx >= cw || syy >= s->sh) continue;
             spr_put(s, &dst[X], s->pix[syy * s->sw + x0 + sxx]);
         }
     }
@@ -236,6 +255,9 @@ static bool spr_pal_fill(spr_t *o)
     for (int i = 0; i < nc; i++) {
         const uint8_t *p = blk + 2 + i * 3;
         pal[i] = (uint16_t)(p[0] | (p[1] << 8)); pa[i] = p[2];
+        /* comme Hypseus (cle de couleur 0 sur les images) : le noir est transparent
+           (ex. hit.png/miss.png RGB de Marbella Vice et Tierras -> rectangles noirs au tir) */
+        if (pal[i] == 0) pa[i] = 0;
     }
     o->block = blk; o->pal = pal; o->pal_a = pa; o->pix = blk + 2 + nc * 3;
     return true;
@@ -267,9 +289,11 @@ static const spr_t *spr_pal_ready(const spr_t *s)
 static void text_render(int f, const char *t, float lx, float ly, uint16_t color, uint8_t alpha,
                         uint8_t *mask, int mw, int mh);
 static bool font_ok(int f);
+static float recenter_x(float x, float w);
 static void spr_draw_frame(const spr_t *s, int k, float x, float y, float w, float h)
 {
     ((spr_t *)s)->last = ticks;
+    if (s->kind == SPR_MONO && s->txt) x = recenter_x(x, w);     /* texte mis en image (fontToSprite) */
     /* grand texte (ex. police 144 sur toute une ligne : 177 Ko) : pas d'image en memoire,
        dessine glyphe par glyphe directement a l'ecran quand il n'est ni agrandi ni tourne */
     if (s->kind == SPR_MONO && !s->pix && s->txt && TEXT_BIG(s) && s->scale == 1.0f && !(s->rot % 360)
@@ -277,7 +301,10 @@ static void spr_draw_frame(const spr_t *s, int k, float x, float y, float w, flo
         if (font_ok(s->font)) text_render(s->font, s->txt, x, y, s->color, 255, NULL, 0, 0);
         return;
     }
-    if (s->kind == SPR_MONO && !s->pix && s->txt && !spr_text_restore((spr_t *)s)) return;
+    if (s->kind == SPR_MONO && !s->pix && s->txt && !spr_text_restore((spr_t *)s)) {
+        if (font_ok(s->font) && !(s->rot % 360)) text_render(s->font, s->txt, x, y, s->color, 255, NULL, 0, 0);   /* sans place : direct */
+        return;
+    }
     spr_t tmp;
     if (s->kind == SPR_PAL) {
         const spr_t *o = spr_pal_ready(s);
@@ -337,14 +364,14 @@ static const glyph_t *glyph_get(int f, int cp)
     float ssx = ft->scale * sx, ssy = ft->scale * sy;
     stbtt_GetGlyphBitmapBox(info, gi, ssx, ssy, &x0, &y0, &x1, &y1);
     g->font = (uint16_t)f; g->cp = (uint16_t)cp;
-    g->adv = adv * ft->scale;                       /* logique */
+    g->adv = (float)iround(adv * ft->scale);        /* logique ; arrondie au pixel (hinting de SDL_ttf) */
     g->xoff = (int16_t)x0; g->yoff = (int16_t)y0;
     g->w = (uint16_t)(x1 > x0 ? x1 - x0 : 0); g->h = (uint16_t)(y1 > y0 ? y1 - y0 : 0);
     g->bm = NULL;
     if (g->w && g->h) {
         g->bm = gw_malloc_gc(g->w * g->h);
         if (g->bm) glyph_bytes += g->w * g->h;
-        if (g->bm) { memset(g->bm, 0, g->w * g->h); stbtt_MakeGlyphBitmap(info, g->bm, g->w, g->h, g->w, ssx, ssy, gi); wdog_refresh(); }
+        if (g->bm) { memset(g->bm, 0, g->w * g->h); stbtt_MakeGlyphBitmap(info, g->bm, g->w, g->h, g->w, ssx, ssy, gi); wdog_busy(); }
     }
     n_glyph++;
     return g;
@@ -374,7 +401,7 @@ static float text_width(int f, const char *t)
             if (glyphs[i].font == f && glyphs[i].cp == cp) break;
         if (i < n_glyph) { w += glyphs[i].adv; continue; }
         stbtt_GetGlyphHMetrics(info, stbtt_FindGlyphIndex(info, cp), &adv, &lsb);
-        w += adv * ft->scale;
+        w += (float)iround(adv * ft->scale);
     }
     return w;
 }
@@ -431,6 +458,7 @@ typedef struct { int snd; uint32_t done, block; int16_t buf[ADPCM_SPB]; int n, i
 #define MAX_VOICE 6
 static snd_t   sounds[MAX_SND];
 static voice_t voices[MAX_VOICE];
+static int     mus_vol = 180;     /* musique (musicPlay) : 180/512 = un peu moins que le son du disque */
 
 static bool voice_fill(voice_t *v)
 {
@@ -483,7 +511,7 @@ void singe_mix(int16_t *out, int n)
             if (v->done >= s->nsmp) { v->i = v->n; continue; }
             /* bruitages a ~40 % : dans les jeux Singe ils sont mixes bien plus fort que la
              * bande son du film (le niveleur de sortie remonte ensuite l'ensemble) */
-            int m = out[k] + ((v->buf[v->i++] * SFX_GAIN) >> 8);
+            int m = out[k] + ((v->buf[v->i++] * (v->loop ? mus_vol : SFX_GAIN)) >> 9);   /* moitie, comme le disque (main.c) */
             v->done++;
             out[k] = (int16_t)(m > 32767 ? 32767 : (m < -32768 ? -32768 : m));
         }
@@ -493,11 +521,16 @@ void singe_mix(int16_t *out, int n)
 /* ========================================================================= */
 /* Chargement des scripts (bytecode mis en cache sur la carte SD)            */
 /* ========================================================================= */
+bool (*singe_lowmem_hook)(void);
 static void *l_alloc(void *ud, void *ptr, size_t osize, size_t nsize)
 {
     (void)ud; (void)osize;
     if (nsize == 0) { gw_free(ptr); return NULL; }
     void *q = gw_realloc(ptr, nsize);
+    while (!q && singe_lowmem_hook && singe_lowmem_hook()) q = gw_realloc(ptr, nsize);   /* place rendue par le core, cran par cran */
+    if (!q && spr_text_drop_idle()) q = gw_realloc(ptr, nsize);       /* pixels des textes inactifs (re-rendus au dessin) */
+    if (!q && n_glyph) { glyph_flush(); q = gw_realloc(ptr, nsize); }  /* cache de glyphes */
+    if (!q) { spr_pal_evict(0); q = gw_realloc(ptr, nsize); }          /* images non dessinees a ce tour */
     if (!q) { extern volatile int32_t singe_dbg[8]; singe_dbg[2] = 0x6000000 | (int32_t)nsize; singe_dbg[7] = (int32_t)osize; }
     return q;
 }
@@ -562,7 +595,7 @@ static bool precompile(int e)
     int st = luaL_loadbuffer(T, (const char *)src, sz, chunk);
     gw_free(src);
     if (st) {
-        { char m[160]; snprintf(m, sizeof(m), "compil %s : %s (pic %u Ko)", gwlp_name(e), lua_tostring(T, -1), (unsigned)(gw_arena_peak() / 1024)); fail("%s", m); }
+        { char m[160]; snprintf(m, sizeof(m), "compile %s: %s (peak %u KB)", gwlp_name(e), lua_tostring(T, -1), (unsigned)(gw_arena_peak() / 1024)); fail("%s", m); }
         lua_close(T);
         return false;
     }
@@ -584,7 +617,7 @@ static bool precompile(int e)
 typedef struct { FILE *f; char *buf; } file_rd_t;
 static const char *file_reader(lua_State *Ls, void *ud, size_t *sz)
 {
-    wdog_refresh();
+    wdog_busy();
     (void)Ls;
     file_rd_t *r = ud;
     *sz = fread(r->buf, 1, 2048, r->f);
@@ -672,8 +705,25 @@ API(a_discAudio)
 API(a_discGetState)   { lua_pushnumber(Ls, disc_play ? 2 : 1); return 1; }
 
 /* --- overlay --- */
-API(a_setOverlayResolution) { set_overlay(nint(Ls, 1, 360), nint(Ls, 2, 240)); return 0; }
-API(a_setOverlaySize)       { (void)Ls; return 0; }
+static void want_overlay(int w, int h) { if (w > 0 && h > 0) { want_w = w; want_h = h; } }
+API(a_setOverlayResolution) { want_overlay(nint(Ls, 1, 360), nint(Ls, 2, 240)); return 0; }
+/* setOverlaySize(taille[, l, h]) (Hypseus) : 1 = taille video (720x480), 2 = moitie, 3 = 360x240,
+   4 = personnalisee (Fast Draw : 240 x 360, ecran vertical -> "DRAW" dessine en y = 310) */
+API(a_setOverlaySize)
+{
+    int k = nint(Ls, 1, 2);
+    if (k == 1) want_overlay(720, 480);
+    else if (k == 2 || k == 3) want_overlay(360, 240);
+    else if (k == 4) {   /* personnalisee : la HAUTEUR tout de suite (Fast Draw lit overlayGetHeight juste apres pour UnY ;
+                            avec 240 au lieu de 360 tout son ecran etait tasse en haut), la LARGEUR au rafraichissement
+                            comme les autres tailles : les jeux ALG lisent resX = overlayGetWidth() juste apres et leurs
+                            zones de tir veulent 320 (Gallagher 360 -> zones x1,125 a droite des cibles ; Fast Draw 240 ->
+                            textes tasses a gauche) */
+        want_overlay(nint(Ls, 2, 0), nint(Ls, 3, 0));
+        set_overlay(ovl_w, want_h);
+    }
+    return 0;
+}
 API(a_overlayGetWidth)      { lua_pushnumber(Ls, ovl_w); return 1; }
 API(a_overlayGetHeight)     { lua_pushnumber(Ls, ovl_h); return 1; }
 API(a_vldpGetWidth)         { lua_pushnumber(Ls, 640); return 1; }
@@ -700,6 +750,61 @@ API(a_overlayBox)
     for (int y = y0 < 0 ? 0 : y0; y <= y1 && y < SCR_H; y++)
         for (int x = x0 < 0 ? 0 : x0; x <= x1 && x < SCR_W; x++)
             g_fb[y * SCR_W + x] = blend(g_fb[y * SCR_W + x], c, fg_a);
+    return 0;
+}
+
+/* overlayPlot / overlayLine / overlayCircle / overlayEllipse (Singe 2) : couleur de colorForeground.
+   Captain Power (lasers, particules des tirs). Trait de 1 point de la superposition (ecran : sx, sy). */
+static void ov_px(int x, int y, uint16_t c)
+{
+    if ((unsigned)x < SCR_W && (unsigned)y < SCR_H) g_fb[y * SCR_W + x] = blend(g_fb[y * SCR_W + x], c, fg_a);
+}
+static void ov_line(float fx0, float fy0, float fx1, float fy1, uint16_t c)
+{
+    int x0 = iround(fx0 * sx), y0 = iround(fy0 * sy), x1 = iround(fx1 * sx), y1 = iround(fy1 * sy);
+    int dx = x1 > x0 ? x1 - x0 : x0 - x1, dy = y1 > y0 ? y0 - y1 : y1 - y0;
+    int stx = x0 < x1 ? 1 : -1, sty = y0 < y1 ? 1 : -1, err = dx + dy;
+    for (int n = 0; n < 2000; n++) {
+        ov_px(x0, y0, c);
+        if (x0 == x1 && y0 == y1) break;
+        int e2 = 2 * err;
+        if (e2 >= dy) { err += dy; x0 += stx; }
+        if (e2 <= dx) { err += dx; y0 += sty; }
+    }
+}
+API(a_overlayPlot)
+{
+    if (g_fb) ov_px(iround(lua_tonumber(Ls, 1) * sx), iround(lua_tonumber(Ls, 2) * sy), rgb565(fg_r, fg_g, fg_b));
+    return 0;
+}
+API(a_overlayLine)
+{
+    if (g_fb) ov_line((float)lua_tonumber(Ls, 1), (float)lua_tonumber(Ls, 2), (float)lua_tonumber(Ls, 3),
+                      (float)lua_tonumber(Ls, 4), rgb565(fg_r, fg_g, fg_b));
+    return 0;
+}
+/* overlayCircle(x, y, r) / overlayEllipse(x0, y0, x1, y1) : contour */
+static void ov_ellipse(float cx, float cy, float rx, float ry)
+{
+    if (!g_fb || rx < 0 || ry < 0) return;
+    uint16_t c = rgb565(fg_r, fg_g, fg_b);
+    int n = (int)((rx * sx + ry * sy) * 2) + 8;
+    if (n > 400) n = 400;
+    /* pas de libm dans le core : rotation pas a pas (cos/sin du petit angle par Taylor) */
+    float d = 6.2831853f / n, cd = 1 - d * d / 2 + d * d * d * d / 24, sd = d - d * d * d / 6;
+    float co = 1, si = 0, px = cx + rx, py = cy;
+    for (int i = 1; i <= n; i++) {
+        float t = co * cd - si * sd; si = si * cd + co * sd; co = t;
+        float qx = cx + rx * co, qy = cy + ry * si;
+        ov_line(px, py, qx, qy, c);
+        px = qx; py = qy;
+    }
+}
+API(a_overlayCircle)  { ov_ellipse((float)lua_tonumber(Ls, 1), (float)lua_tonumber(Ls, 2), (float)lua_tonumber(Ls, 3), (float)lua_tonumber(Ls, 3)); return 0; }
+API(a_overlayEllipse)
+{
+    float x0 = (float)lua_tonumber(Ls, 1), y0 = (float)lua_tonumber(Ls, 2), x1 = (float)lua_tonumber(Ls, 3), y1 = (float)lua_tonumber(Ls, 4);
+    ov_ellipse((x0 + x1) / 2, (y0 + y1) / 2, (x1 > x0 ? x1 - x0 : x0 - x1) / 2, (y1 > y0 ? y1 - y0 : y0 - y1) / 2);
     return 0;
 }
 
@@ -735,6 +840,22 @@ API(a_spriteLoad)
     s->w = inf.w; s->h = inf.h; s->sw = inf.sw; s->sh = inf.sh;
     lua_pushnumber(Ls, id);
     return 1;
+}
+/* spriteLoadData(donnees) : image donnee en memoire (Captain Power : avertissement dechiffre de
+   captainpower.ram). Pas de decodeur PNG sur la console : gwld_tool met l'image convertie dans le
+   paquet sous "__sld/<md5 des donnees>.png" quand il sait la produire ; sinon pas d'image (-1). */
+void gw_md5_hex(const void *p, size_t n, char out[33]);
+__attribute__((weak)) void singe_sld_miss(const char *hex, const void *d, size_t n) { (void)hex; (void)d; (void)n; }
+API(a_spriteLoadData)
+{
+    size_t n; const char *d = luaL_checklstring(Ls, 1, &n);
+    char hex[33], np[64];
+    gw_md5_hex(d, n, hex);
+    snprintf(np, sizeof(np), "__sld/%s.png", hex);
+    if (gwlp_find(np) < 0) { printf("singe: spriteLoadData %s absent du paquet\n", hex); singe_sld_miss(hex, d, n); lua_pushnumber(Ls, -1); return 1; }
+    lua_settop(Ls, 0);
+    lua_pushstring(Ls, np);
+    return a_spriteLoad(Ls);
 }
 API(a_spriteUnload) { int i = nint(Ls, 1, -1); if (spr_ok(i)) spr_release(i); return 0; }
 API(a_spriteGetWidth)  { int i = nint(Ls, 1, -1); lua_pushnumber(Ls, spr_ok(i) ? sprites[i].w : -1); return 1; }
@@ -792,7 +913,9 @@ API(a_fontLoad)
 {
     char np[256];
     gw_norm_path(luaL_checkstring(Ls, 1), np, sizeof(np));
-    float size = (float)luaL_optnumber(Ls, 2, 16);
+    /* comme Hypseus : taille en points ENTIERS (int points = lua_tonumber), ex. 42 * 0,25 = 10,5 -> 10.
+       Avec 10,5 les textes calcules au pixel pres (Who Shot Johnny Rock...) debordaient a droite. */
+    float size = (float)(int)luaL_optnumber(Ls, 2, 16);
     if (size < 4) size = 4;
     /* cle = position des donnees dans le paquet : deux noms pour le meme fichier
        (ex. score.ttf = default.ttf, dedoublonnes par gwld_tool) ne chargent qu'une copie */
@@ -809,7 +932,7 @@ API(a_fontLoad)
         ttfs[t].data = gwlp_load_gc(e, NULL);
         if (!ttfs[t].data || !stbtt_InitFont(&ttfs[t].info, ttfs[t].data, stbtt_GetFontOffsetForIndex(ttfs[t].data, 0))) {
             gw_free(ttfs[t].data); ttfs[t].data = NULL;
-            return luaL_error(Ls, "police illisible %s", np);
+            return luaL_error(Ls, "cannot read font %s", np);
         }
         ttfs[t].key = key;
     }
@@ -831,6 +954,38 @@ API(a_fontSelect)  { int f = nint(Ls, 1, -1); if (f >= 0 && f < MAX_FONT && font
 API(a_fontQuality) { (void)Ls; return 0; }
 API(a_fontUnload)  { (void)Ls; return 0; }
 
+/* Textes recentres : les ecrans des jeux ALG (Who Shot Johnny Rock...) placent leurs titres a des
+   positions fixes qui, avec leur police, tombent 5 a 10 % a droite du centre (deja vrai sous Hypseus).
+   Un texte large (>= 1/4 de l'ecran) dont le milieu est a moins de 12 % du centre est centre exactement ;
+   les textes poses volontairement a gauche ou a droite (scores, joueur 1 / 2) ne bougent pas. */
+static float recenter_x(float x, float w)
+{
+    float mid = ovl_w * 0.5f, c = x + w * 0.5f, d = c - mid;
+    if (w >= ovl_w * 0.25f && w < ovl_w * 0.98f && d > -ovl_w * 0.12f && d < ovl_w * 0.12f) return mid - w * 0.5f;
+    return x;
+}
+/* Colonnes gauche / droite d'une meme ligne (ex. PLAYER 1 ... PLAYER 2) : un texte colle au bord droit
+   prend la meme marge que le texte de gauche de sa ligne (vu a l'image precedente ou dans celle-ci). */
+static struct { float y, x; uint32_t t; } lcol[16];
+static float mirror_x(float x, float y, float w)
+{
+    if (x + w <= ovl_w * 0.5f && x < ovl_w * 0.3f) {            /* texte de gauche : retenu */
+        int k = 0;
+        for (int i = 0; i < 16; i++) {
+            if (lcol[i].t && lcol[i].y == y) { k = i; break; }
+            if (lcol[i].t < lcol[k].t) k = i;
+        }
+        lcol[k].y = y; lcol[k].x = x; lcol[k].t = ticks + 1;
+        return x;
+    }
+    if (x > ovl_w * 0.5f && x + w > ovl_w * 0.96f)
+        for (int i = 0; i < 16; i++)
+            if (lcol[i].t && lcol[i].t + 3 >= ticks + 1 && lcol[i].y > y - 1 && lcol[i].y < y + 1) {
+                float nx = ovl_w - lcol[i].x - w;
+                return nx > ovl_w * 0.5f ? nx : x;
+            }
+    return x;
+}
 API(a_fontPrint)
 {
     singe_dbg[0]++;
@@ -838,7 +993,12 @@ API(a_fontPrint)
     if (!g_fb || cur_font < 0) return 0;
     float x = (float)luaL_optnumber(Ls, 1, 0), y = (float)luaL_optnumber(Ls, 2, 0);
     const char *t = lua_tostring(Ls, 3);
-    if (t) text_render(cur_font, t, x, y, rgb565(fg_r, fg_g, fg_b), fg_a, NULL, 0, 0);
+    if (t && (strstr(t, "CHOOSE WHICH PLAYER") || strstr(t, "SOLO"))) choose_tick = ticks;   /* ecrans MP : START attendu */
+    if (t) {
+        float w = text_width(cur_font, t);
+        x = mirror_x(recenter_x(x, w), y, w);
+        text_render(cur_font, t, x, y, rgb565(fg_r, fg_g, fg_b), fg_a, NULL, 0, 0);
+    }
     return 0;
 }
 /* pixels d'un texte : (re)rendus depuis s->txt */
@@ -852,6 +1012,17 @@ static bool spr_text_restore(spr_t *s)
     text_render(s->font, s->txt, 0, 0, 0, 255, s->pix, s->sw, s->sh);
     s->block = s->pix;
     return true;
+}
+/* memoire pleine (Ninja Hayate, Lua ~345 Ko) : les pixels des textes pas encore dessines a ce tour sont
+   rendus (ils seront re-rendus a leur prochain dessin) */
+static bool spr_text_drop_idle(void)
+{
+    bool any = false;
+    for (int i = 0; i < MAX_SPR; i++) {
+        spr_t *q = &sprites[i];
+        if (q->used && q->kind == SPR_MONO && q->txt && q->pix && q->last != ticks) { gw_free(q->pix); q->pix = NULL; q->block = NULL; any = true; }
+    }
+    return any;
 }
 /* Certains jeux (Platoon) refont fontToSprite a chaque image sans spriteUnload : sur PC la
    memoire suffit, ici non. Un meme texte (police, couleur) reprend donc la meme image, et les
@@ -889,9 +1060,9 @@ API(a_fontToSprite)
     s->w = (uint16_t)iround(lw); s->h = (uint16_t)iround(lh);
     s->sw = (uint16_t)iround(lw * sx); s->sh = (uint16_t)iround(lh * sy);
     s->txt = gw_malloc_gc(tl + 1);
-    if (!s->txt) { s->used = 0; return luaL_error(Ls, "memoire insuffisante"); }
+    if (!s->txt) { s->used = 0; return luaL_error(Ls, "not enough memory"); }
     memcpy(s->txt, t, tl + 1);
-    if (!TEXT_BIG(s) && !spr_text_restore(s)) { gw_free(s->txt); s->used = 0; return luaL_error(Ls, "memoire insuffisante"); }
+    if (!TEXT_BIG(s)) spr_text_restore(s);   /* sans place : texte dessine directement a l'ecran (spr_draw_frame) */
     (void)nt;
     lua_pushnumber(Ls, id);
     return 1;
@@ -929,13 +1100,19 @@ static int play_sound(lua_State *Ls, bool loop)
     return 1;
 }
 API(a_soundPlay)     { return play_sound(Ls, false); }
-API(a_musicPlay)     { return play_sound(Ls, true); }
+API(a_musicPlay)     { for (int i = 0; i < MAX_VOICE; i++) if (voices[i].loop) voices[i].active = 0; return play_sound(Ls, true); }   /* une seule musique a la fois */
 API(a_soundStop)     { int c = nint(Ls, 1, -1); if (c >= 0 && c < MAX_VOICE) voices[c].active = 0; return 0; }
 API(a_soundPause)    { int c = nint(Ls, 1, -1); if (c >= 0 && c < MAX_VOICE) voices[c].paused = 1; return 0; }
 API(a_soundResume)   { int c = nint(Ls, 1, -1); if (c >= 0 && c < MAX_VOICE) voices[c].paused = 0; return 0; }
 API(a_soundIsPlaying){ int c = nint(Ls, 1, -1); lua_pushboolean(Ls, c >= 0 && c < MAX_VOICE && voices[c].active); return 1; }
-API(a_soundFullStop) { (void)Ls; for (int i = 0; i < MAX_VOICE; i++) voices[i].active = 0; return 0; }
+API(a_soundFullStop) { (void)Ls; for (int i = 0; i < MAX_VOICE; i++) if (!voices[i].loop) voices[i].active = 0; return 0; }   /* pas la musique (Hypseus) */
 API(a_musicStop)     { (void)Ls; for (int i = 0; i < MAX_VOICE; i++) if (voices[i].loop) voices[i].active = 0; return 0; }
+static void music_pause(bool on) { for (int i = 0; i < MAX_VOICE; i++) if (voices[i].loop) voices[i].paused = on; }
+API(a_musicPause)    { (void)Ls; music_pause(true); return 0; }
+API(a_musicResume)   { (void)Ls; music_pause(false); return 0; }
+API(a_musicIsPlaying){ bool on = false; for (int i = 0; i < MAX_VOICE; i++) if (voices[i].loop && voices[i].active) on = true; lua_pushboolean(Ls, on); return 1; }
+/* volume 0-1 (videoGetVolume = 1) : fondu de la musique de Cops */
+API(a_musicSetVolume){ float v = (float)luaL_optnumber(Ls, 1, 1); if (v < 0) v = 0; if (v > 1) v = 1; mus_vol = (int)(v * 180); return 0; }
 
 /* --- divers --- */
 API(a_singeVersion)       { lua_pushnumber(Ls, 3.0002); return 1; }
@@ -945,6 +1122,156 @@ API(a_debugPrint)         { printf("singe: %s\n", luaL_optstring(Ls, 1, "")); re
 API(a_false)              { lua_pushboolean(Ls, 0); return 1; }
 API(a_true)               { lua_pushboolean(Ls, 1); return 1; }
 API(a_zero)               { lua_pushnumber(Ls, 0); return 1; }
+API(a_zero3)              { lua_pushnumber(Ls, 0); lua_pushnumber(Ls, 0); lua_pushnumber(Ls, 0); return 3; }
+
+/* ---- pixels de la video (vldpGetPixel / vldpGetYUVPixel) et zoom (vldpFocusArea) ----
+   Video Driver (sortie de route = pixel clair sous la voiture) et Captain Power (cible touchee = couleur
+   du tir sous le viseur) lisent la video. Copie 160x120 de l'image du disque, AVANT le zoom et la
+   superposition (comme Hypseus : le pixel est pris aux coordonnees d'origine de la video), allouee au
+   1er appel seulement (38 Ko) ; coordonnees = celles de la superposition. */
+#define VS_W 160
+#define VS_H 120
+static uint16_t *vsnap;
+static bool vsnap_ok;
+static bool focus_on;
+static int16_t foc_x, foc_y, foc_w, foc_h;      /* zone de la video (pixels ecran 320x240) */
+
+/* Video Driver : scripts prevus pour une video 16:9 (800x450) dont l'image 4:3 occupe le centre (600x450) ; gwld_tool
+   retire les bandes noires -> les abscisses (zone agrandie, pixel sous la voiture) sont ramenees a l'image seule. */
+static bool v_pillar(void) { const char *s = gwlp_script(); return s && strstr(s, "videodriver"); }
+
+static bool vpix(lua_State *Ls, int *r, int *g, int *b)
+{
+    if (!vsnap) { vsnap = gw_malloc_gc(VS_W * VS_H * 2); vsnap_ok = false; }
+    if (!vsnap || !vsnap_ok) return false;
+    int x = (int)(lua_tonumber(Ls, 1) * VS_W / ovl_w), y = (int)(lua_tonumber(Ls, 2) * VS_H / ovl_h);
+    if (v_pillar()) x = (x - VS_W / 8) * 4 / 3;
+    if (x < 0) x = 0; if (x >= VS_W) x = VS_W - 1;
+    if (y < 0) y = 0; if (y >= VS_H) y = VS_H - 1;
+    uint16_t c = vsnap[y * VS_W + x];
+    *r = ((c >> 11) & 31) * 255 / 31; *g = ((c >> 5) & 63) * 255 / 63; *b = (c & 31) * 255 / 31;
+    return true;
+}
+API(a_vldpGetPixel)
+{
+    int r = 0, g = 0, b = 0;
+    vpix(Ls, &r, &g, &b);
+    lua_pushnumber(Ls, r); lua_pushnumber(Ls, g); lua_pushnumber(Ls, b);
+    return 3;
+}
+
+/* Captain Power : carte des cibles qui clignotent (entree "__flash.bin" du paquet, faite par gwld_tool sur la
+   video source a 59,94 im/s ; la video de la console, a 24 im/s, a perdu le clignotement). Lue par blocs de
+   64 images, a la demande (aucune grosse table en memoire). vldpGetYUVPixel repond "allume" si la case 8x8
+   (image 160x120) sous le point est allumee a l'image courante du disque, sinon "eteint". */
+static int8_t   fl_state = -1;          /* -1 = pas encore cherche, 0 = absente, 1 = chargee */
+static uint32_t fl_off, fl_f0, fl_n, fl_nb, *fl_tab;
+static int32_t  fl_blk = -1;
+static uint16_t fl_len;
+static uint8_t *fl_buf;
+#define FL_REC (4 + 38)
+static bool flash_init(void)
+{
+    if (fl_state >= 0) return fl_state == 1;
+    fl_state = 0;
+    int i = gwlp_find("__flash.bin");
+    FILE *f = gwlp_file();
+    if (i < 0 || !f) return false;
+    gwlp_info_t inf; gwlp_info(i, &inf);
+    if (inf.comp) return false;
+    uint8_t h[12];
+    fseek(f, inf.off, SEEK_SET);
+    if (fread(h, 1, 12, f) != 12 || memcmp(h, "GWFL", 4)) return false;
+    memcpy(&fl_f0, h + 4, 4); memcpy(&fl_n, h + 8, 4);
+    fl_nb = (fl_n + 63) / 64;
+    fl_tab = gw_malloc((fl_nb + 1) * 4);
+    fl_buf = gw_malloc(64 * FL_REC);
+    if (!fl_tab || !fl_buf) return false;
+    if (fread(fl_tab, 4, fl_nb + 1, f) != fl_nb + 1) return false;
+    fl_off = inf.off;
+    fl_state = 1;
+    return true;
+}
+static bool flash_lit(int frame, int x, int y)      /* x, y : image 160x120 */
+{
+    if (frame < (int)fl_f0 || frame >= (int)(fl_f0 + fl_n)) return false;
+    int b = (frame - (int)fl_f0) >> 6;
+    if (b != fl_blk) {
+        FILE *f = gwlp_file();
+        uint32_t a = fl_tab[b], e = fl_tab[b + 1];
+        fl_blk = b; fl_len = 0;
+        if (!f || e < a || e - a > 64 * FL_REC) return false;
+        fseek(f, fl_off + a, SEEK_SET);
+        if (fread(fl_buf, 1, e - a, f) != e - a) return false;
+        fl_len = (uint16_t)(e - a);
+    }
+    for (int o = 0; o + FL_REC <= fl_len; o += FL_REC) {
+        uint32_t fr; memcpy(&fr, fl_buf + o, 4);
+        if ((int)fr != frame) continue;
+        int c = (y >> 3) * (160 / 8) + (x >> 3);
+        return (fl_buf[o + 4 + (c >> 3)] >> (7 - (c & 7))) & 1;
+    }
+    return false;
+}
+API(a_vldpGetYUVPixel)
+{
+    int r = 0, g = 0, b = 0, y = 16, u = 128, v = 128;
+    if (flash_init()) {
+        int fx = (int)(lua_tonumber(Ls, 1) * 160 / ovl_w), fy = (int)(lua_tonumber(Ls, 2) * 120 / ovl_h);
+        if (fx < 0) fx = 0; if (fx > 159) fx = 159; if (fy < 0) fy = 0; if (fy > 119) fy = 119;
+        bool lit = flash_lit((int)disc_pos, fx, fy);
+        lua_pushnumber(Ls, lit ? 230 : 60); lua_pushnumber(Ls, lit ? 30 : 128); lua_pushnumber(Ls, lit ? 235 : 128);   /* "allume" passe les seuils pMatch de tous les episodes */
+        return 3;
+    }
+    if (vpix(Ls, &r, &g, &b)) {     /* BT.601, plage video (Y 16-235) comme le decodeur MPEG */
+        y = 16 + ((66 * r + 129 * g + 25 * b + 128) >> 8);
+        u = 128 + ((-38 * r - 74 * g + 112 * b + 128) >> 8);
+        v = 128 + ((112 * r - 94 * g - 18 * b + 128) >> 8);
+    }
+    lua_pushnumber(Ls, y); lua_pushnumber(Ls, u); lua_pushnumber(Ls, v);
+    return 3;
+}
+/* vldpFocusArea(x, y, l, h) : zone de la video (640x480 annonces par vldpGetWidth/Height) agrandie a tout l'ecran */
+API(a_vldpFocusArea)
+{
+    int x = (int)(luaL_optnumber(Ls, 1, 0) / 2), y = (int)(luaL_optnumber(Ls, 2, 0) / 2);
+    int w = (int)(luaL_optnumber(Ls, 3, 640) / 2), h = (int)(luaL_optnumber(Ls, 4, 480) / 2);
+    if (v_pillar()) {
+        int e = (x + w - SCR_W / 8) * 4 / 3;
+        x = (x - SCR_W / 8) * 4 / 3;
+        w = e - (x < 0 ? 0 : x);
+    }
+    if (x < 0) x = 0; if (y < 0) y = 0;
+    if (x + w > SCR_W) w = SCR_W - x;
+    if (y + h > SCR_H) h = SCR_H - y;
+    focus_on = w >= 16 && h >= 16 && (w < SCR_W || h < SCR_H);
+    foc_x = (int16_t)x; foc_y = (int16_t)y; foc_w = (int16_t)w; foc_h = (int16_t)h;
+    return 0;
+}
+API(a_vldpResetFocus) { (void)Ls; focus_on = false; return 0; }
+
+/* agrandit sur place la zone foc_* a tout l'ecran (lignes source <= destination vers le haut, sinon vers le bas) */
+static void focus_zoom(uint16_t *fb)
+{
+    static uint16_t line[SCR_W];
+    uint16_t xs[SCR_W];
+    for (int x = 0; x < SCR_W; x++) xs[x] = (uint16_t)(foc_x + x * foc_w / SCR_W);
+    /* src(y) = foc_y + y*foc_h/SCR_H ; src >= y pour y <= ys, src < y apres */
+    int ys = foc_h < SCR_H ? foc_y * SCR_H / (SCR_H - foc_h) : SCR_H;
+    if (ys > SCR_H) ys = SCR_H;
+    for (int pass = 0; pass < 2; pass++) {
+        int a = pass ? SCR_H - 1 : 0, e = pass ? ys - 1 : ys, d = pass ? -1 : 1;
+        for (int y = a; y != e; y += d) {
+            int sy_ = foc_y + y * foc_h / SCR_H;
+            if (sy_ >= SCR_H) sy_ = SCR_H - 1;
+            memcpy(line, fb + sy_ * SCR_W, sizeof(line));
+            uint16_t *o = fb + y * SCR_W;
+            for (int x = 0; x < SCR_W; x++) o[x] = line[xs[x]];
+        }
+    }
+}
+unsigned int common_emu_get_dwt_cycles(void);
+API(a_gwcyc)              { lua_pushnumber(Ls, (lua_Number)common_emu_get_dwt_cycles()); return 1; }   /* sonde : mesures */
 API(a_one)                { lua_pushnumber(Ls, 1); return 1; }
 API(a_noop)               { (void)Ls; return 0; }
 API(a_empty)              { lua_pushstring(Ls, ""); return 1; }
@@ -1129,6 +1456,38 @@ API(a_row_newindex)
     return 0;
 }
 API(a_row_len) { gwrow_t *r = luaL_checkudata(Ls, 1, "gwboxrow"); lua_pushnumber(Ls, r->a->len[r->i]); return 1; }
+/* __gwrecal(t) : recalage des zones de tir des versions MP (setupLevel : x1 = floor(x1 - 3.6 + x1/50),
+   x2 = ceil(x2 - 3.6 + x1/50), bornes 1 / 359 / 239), fait en C sur le tableau __gwbox : en Lua, ~220 ms
+   par niveau (Crime Patrol 2 : saccade a chaque choix du menu). Rend faux si le tableau n'est pas
+   un simple __gwbox complet : le script fait alors sa boucle d'origine. */
+API(a_gwrecal)
+{
+    gwbox_t *a = lua_touserdata(Ls, 1);
+    if (!a || !lua_getmetatable(Ls, 1)) { lua_pushboolean(Ls, 0); return 1; }
+    luaL_getmetatable(Ls, "gwbox");
+    int same = lua_rawequal(Ls, -1, -2);
+    lua_pop(Ls, 2);
+    if (!same || a->maxo || a->novr || a->p != a->n || a->w < 4) { lua_pushboolean(Ls, 0); return 1; }
+    for (unsigned s = 0; s < a->n; s++)
+        if (a->len[s] < 4 || a->len[s] >= ROW_OVR) { lua_pushboolean(Ls, 0); return 1; }
+    lua_getfenv(Ls, 1);
+    box_own(Ls, a, lua_gettop(Ls));
+    lua_pop(Ls, 1);
+    for (unsigned s = 0; s < a->n; s++) {
+        unsigned b = s * a->w;
+        float x1 = (float)box_get(a, b), x2 = (float)box_get(a, b + 2);
+        x1 = floorf((x1 - 3.6f) + x1 / 50.0f);
+        x2 = ceilf((x2 - 3.6f) + x1 / 50.0f);
+        if (x1 <= 0) x1 = 1;
+        if (box_get(a, b + 1) <= 0) box_set(a, b + 1, 1);
+        if (x2 >= 360) x2 = 359;
+        if (box_get(a, b + 3) >= 240) box_set(a, b + 3, 239);
+        box_set(a, b, (int32_t)x1);
+        box_set(a, b + 2, (int32_t)x2);
+    }
+    lua_pushboolean(Ls, 1);
+    return 1;
+}
 
 /* __gwboxf(chemin) : meme tableau, mais lu dans une entree du paquet (une seule copie
    en memoire, rien a garder en plus) */
@@ -1137,7 +1496,7 @@ API(a_gwboxf)
     char np[256];
     gw_norm_path(luaL_checkstring(Ls, 1), np, sizeof(np));
     int e = gwlp_find(np);
-    if (e < 0) return luaL_error(Ls, "__gwboxf : %s introuvable", np);
+    if (e < 0) return luaL_error(Ls, "__gwboxf: %s not found", np);
     gwlp_info_t inf;
     gwlp_info(e, &inf);
     uint8_t hd[6] = { 0 }, *blk = NULL;
@@ -1156,9 +1515,12 @@ API(a_gwboxf)
     size_t dsz = box_header(&t, hd, hd + 4);
     if (dsz == (size_t)-1 || inf.raw != hl + t.p + dsz) { if (blk) gw_free(blk); return luaL_error(Ls, "__gwboxf : taille incoherente"); }
     size_t head = (sizeof(gwbox_t) + t.p + 3) & ~(size_t)3;
-    wdog_refresh();
-    lua_gc(Ls, LUA_GCCOLLECT, 0);                   /* les anciennes zones viennent d'etre lachees */
-    wdog_refresh();
+    /* collecte complete (~200 ms avec un gros tas, Crime Patrol 2 : menus lents) seulement si la place manque */
+    if (gw_arena_total() - gw_arena_used() < head + dsz + 96 * 1024) {
+        wdog_busy();
+        lua_gc(Ls, LUA_GCCOLLECT, 0);               /* les anciennes zones viennent d'etre lachees */
+        wdog_busy();
+    }
     gwbox_t *a = lua_newuserdata(Ls, head + dsz);
     *a = t; a->owned = 1;
     a->len = (uint8_t *)(a + 1);
@@ -1200,15 +1562,15 @@ static void register_api(void)
         {"setOverlayFullAlpha", a_noop}, {"setOverlayOnTop", a_noop},
         {"overlayGetWidth", a_overlayGetWidth}, {"overlayGetHeight", a_overlayGetHeight},
         {"overlayClear", a_overlayClear}, {"overlayPrint", a_overlayPrint}, {"overlayBox", a_overlayBox},
-        {"overlaySetMonochrome", a_noop}, {"overlayPlot", a_noop}, {"overlayLine", a_noop},
-        {"overlayCircle", a_noop}, {"overlayEllipse", a_noop},
+        {"overlaySetMonochrome", a_noop}, {"overlayPlot", a_overlayPlot}, {"overlayLine", a_overlayLine},
+        {"overlayCircle", a_overlayCircle}, {"overlayEllipse", a_overlayEllipse},
         {"vldpGetWidth", a_vldpGetWidth}, {"vldpGetHeight", a_vldpGetHeight},
         {"vldpSetVerbose", a_noop}, {"vldpSetMonochrome", a_noop}, {"vldpSetLuma", a_noop}, {"vldpSetBlend", a_noop},
         {"hypseusGetWidth", a_vldpGetWidth}, {"hypseusGetHeight", a_vldpGetHeight},
         {"colorForeground", a_colorForeground}, {"colorBackground", a_noop}, {"drawTransparent", a_noop},
         {"spriteLoad", a_spriteLoad}, {"spriteUnload", a_spriteUnload}, {"spriteDraw", a_spriteDraw},
         {"spriteGetWidth", a_spriteGetWidth}, {"spriteGetHeight", a_spriteGetHeight},
-        {"spriteFrameWidth", a_spriteFrameWidth}, {"spriteFrameHeight", a_spriteGetHeight},
+        {"spriteFrameWidth", a_spriteFrameWidth}, {"spriteLoadData", a_spriteLoadData}, {"spriteFrameHeight", a_spriteGetHeight},
         {"spriteQuality", a_noop}, {"spriteBlend", a_noop},
         {"spriteLoadFrames", a_spriteLoadFrames}, {"spriteDrawFrame", a_spriteDrawFrame},
         {"spriteScale", a_spriteScale}, {"spriteRotate", a_spriteRotate}, {"spriteResetColorKey", a_noop},
@@ -1220,8 +1582,8 @@ static void register_api(void)
         {"soundFullStop", a_soundFullStop}, {"soundUnload", a_noop},
         {"soundGetVolume", a_one}, {"soundSetVolume", a_noop}, {"videoGetVolume", a_one}, {"videoSetVolume", a_noop},
         {"musicLoad", a_soundLoad}, {"musicPlay", a_musicPlay}, {"musicStop", a_musicStop},
-        {"musicPause", a_noop}, {"musicResume", a_noop}, {"musicIsPlaying", a_false},
-        {"musicSetVolume", a_noop}, {"musicUnload", a_noop},
+        {"musicPause", a_musicPause}, {"musicResume", a_musicResume}, {"musicIsPlaying", a_musicIsPlaying},
+        {"musicSetVolume", a_musicSetVolume}, {"musicUnload", a_noop},
         {"singeVersion", a_singeVersion}, {"singeGetScriptPath", a_singeGetScriptPath}, {"singeQuit", a_singeQuit},
         {"singeSetGameName", a_noop}, {"singeWantsCrosshairs", a_true}   /* pas de pistolet optique : le jeu dessine son viseur */,
         {"singeGetPauseFlag", a_false}, {"singeSetPauseFlag", a_noop},
@@ -1230,6 +1592,9 @@ static void register_api(void)
         {"mouseHowMany", a_one}, {"mouseHowManyReal", a_one}, {"controllerHowMany", a_one},
         {"controllerDoRumble", a_noop}, {"joyMouseEnable", a_noop},
         {"controllerSetPadding", a_noop}, {"controllerGetPadding", a_false}, {"vldpFlash", a_noop},
+        {"controllerIsValid", a_false}, {"rewriteStatus", a_noop}, {"vldpGetPixel", a_vldpGetPixel},
+        {"vldpGetYUVPixel", a_vldpGetYUVPixel}, {"vldpFocusArea", a_vldpFocusArea}, {"vldpResetFocus", a_vldpResetFocus},
+        {"__gwcyc", a_gwcyc}, {"__gwrecal", a_gwrecal},
         {"mainBezelLoaded", a_false}, {"scoreBezelEnable", a_noop}, {"scoreBezelClear", a_noop},
         {"scoreBezelCredits", a_noop}, {"scoreBezelTwinScoreOn", a_noop}, {"scoreBezelScore", a_noop},
         {"scoreBezelLives", a_noop}, {"scoreBezelGetState", a_false},
@@ -1255,7 +1620,7 @@ static int hook_n;
 static void busy_hook(lua_State *Ls, lua_Debug *ar)
 {
     (void)ar;
-    wdog_refresh();                                 /* chargement d'un niveau : plusieurs images de calcul */
+    wdog_busy();                                 /* chargement d'un niveau : plusieurs images de calcul */
     if (++hook_n < 2000) return;                    /* 2000 x 20 000 instructions */
     lua_Debug d;
     const char *nm = "?";
@@ -1283,22 +1648,43 @@ static void call_cb4(const char *fn, int nargs, int a, int b, int c, int d, int 
     lua_pop(L, 1);
 }
 
+/* collectgarbage("collect") des scripts (et du prelude de gwld_tool avant chaque chargement a la demande) :
+   une collecte complete coute ~200 ms avec un tas de 250 Ko (Crime Patrol 2 : menus lents). Faite seulement
+   quand la place manque ; sinon une etape de la collecte incrementale. */
+static int l_collectgarbage(lua_State *Ls)
+{
+    const char *o = luaL_optstring(Ls, 1, "collect");
+    if (!strcmp(o, "collect") && gw_arena_total() - gw_arena_used() > 96 * 1024) {
+        lua_gc(Ls, LUA_GCSTEP, 0);
+        lua_pushinteger(Ls, 0);
+        return 1;
+    }
+    if (!strcmp(o, "collect")) wdog_busy();
+    lua_pushvalue(Ls, lua_upvalueindex(1));
+    lua_insert(Ls, 1);
+    lua_call(Ls, lua_gettop(Ls) - 1, LUA_MULTRET);
+    return lua_gettop(Ls);
+}
+
 bool singe_start(void)
 {
     err_msg[0] = 0;
     /* 1. compilation des scripts (une seule fois, mise en cache) */
     for (int i = 0; i < gwlp_count(); i++)
         if (gwlp_type(i) == GWLP_SCRIPT && !precompile(i)) {
-            if (!err_msg[0]) fail("compilation impossible : %s", gwlp_name(i));
+            if (!err_msg[0]) fail("cannot compile %s", gwlp_name(i));
             return false;
         }
     /* 2. etat Lua principal */
     L = lua_newstate(l_alloc, NULL);
-    if (!L) { fail("%s", "memoire insuffisante (Lua)"); return false; }
+    if (!L) { fail("%s", "not enough memory (Lua)"); return false; }
     lua_gc(L, LUA_GCSETPAUSE, 110);       /* collecte des que le tas grossit de 10 % (200 par defaut) */
     lua_gc(L, LUA_GCSETSTEPMUL, 400);
     gw_lua_open_libs(L);
     register_api();
+    lua_getglobal(L, "collectgarbage");
+    lua_pushcclosure(L, l_collectgarbage, 1);
+    lua_setglobal(L, "collectgarbage");
     /* bibliotheque "random" du Singe 1 (generateur : random.new(graine), g:value(a, b), g:seed(n)) */
     (void)(luaL_loadstring(L,
         "local mt = {__index = {}} "
@@ -1307,9 +1693,10 @@ bool singe_start(void)
         "function mt.__index:seed(s) if s then math.randomseed(s) end end "
         "random = {new = function(s) if s then math.randomseed(s) end return setmetatable({}, mt) end}"
         ) || lua_pcall(L, 0, 0, 0));
+    set_overlay(320, 240); want_w = 360; want_h = 240;
     running = true;
-    if (load_script(L, gwlp_script())) { { char m[160]; snprintf(m, sizeof(m), "chargement : %s (pic %u Ko)", lua_tostring(L, -1), (unsigned)(gw_arena_peak() / 1024)); fail("%s", m); } return false; }
-    if (lua_pcall(L, 0, 0, 0)) { { char m[160]; snprintf(m, sizeof(m), "demarrage : %s (%u/%u Ko, lua %d Ko)", lua_tostring(L, -1), (unsigned)(gw_arena_used() / 1024), (unsigned)(gw_arena_peak() / 1024), lua_gc(L, LUA_GCCOUNT, 0)); fail("%s", m); } return false; }
+    if (load_script(L, gwlp_script())) { { char m[160]; snprintf(m, sizeof(m), "loading: %s (peak %u KB)", lua_tostring(L, -1), (unsigned)(gw_arena_peak() / 1024)); fail("%s", m); } return false; }
+    if (lua_pcall(L, 0, 0, 0)) { { char m[160]; snprintf(m, sizeof(m), "startup: %s (%u/%u KB, lua %d KB)", lua_tostring(L, -1), (unsigned)(gw_arena_used() / 1024), (unsigned)(gw_arena_peak() / 1024), lua_gc(L, LUA_GCCOUNT, 0)); fail("%s", m); } return false; }
     printf("singe: demarre, memoire %u Ko / %u Ko\n", (unsigned)(gw_arena_used() / 1024), (unsigned)(gw_arena_total() / 1024));
     return running;
 }
@@ -1328,6 +1715,12 @@ double singe_global_number(const char *name, double def)
 
 /* versions "multijoueur" (Hypseus MP) : un numero de souris par joueur (player1index),
    detente = BUTTON3 */
+/* ecran "CHOOSE WHICH PLAYER TO CONTROL" des paquets MP (un seul pistolet) affiche a l'instant :
+   il n'attend que START ; main.c laisse A (tir) le valider aussi */
+bool singe_choose_player(void)
+{
+    return running && choose_tick && ticks - choose_tick < 3;
+}
 bool singe_gun_mp(void)
 {
     if (!running) return false;
@@ -1397,21 +1790,56 @@ static void eval_poll(void)
 void singe_frame(uint16_t *fb, bool draw)
 {
     eval_poll();
+    if (ovl_w != want_w || ovl_h != want_h) set_overlay(want_w, want_h);   /* repaint d'Hypseus */
     /* Le disque avance de 29,97/24 = 1,25 image par tour : un numero sur 4 est saute.
        Des scripts attendent une image exacte (Mad Dog MP : "if currentFrame == 41626") :
        on leur fait voir l'image sautee par un tour supplementaire, sans dessin. */
     static float last_pos = -1;
     int ret = 1;
+    static int8_t dbl = -1;   /* voir plus bas (Freedom Fighter) */
+    if (dbl < 0) { const char *sc = gwlp_script(); dbl = sc && (strstr(sc, "freedomfighter") || strstr(sc, "timetraveler")) ? 1 : 0; }
     float step = disc_fps / 24.0f;
+    /* Captain Power : le script suit la couleur sous le viseur image par image (il remet tout a zero si
+       currentFrame ne vaut pas la precedente + 1) -> un appel sans dessin pour chaque image sautee. */
+    static int8_t cpw = -1;
+    if (cpw < 0) { const char *sc = gwlp_script(); cpw = sc && (strstr(sc, "cpower") || strstr(sc, "captainpower")) ? 1 : 0; }
+    if (cpw && disc_play && last_pos >= 0 && (int)disc_pos > (int)last_pos + 1 && (int)disc_pos - (int)last_pos <= 4) {
+        float saved = disc_pos;
+        for (int k = (int)last_pos + 1; k < (int)saved; k++) {
+            disc_pos = (float)k; g_fb = NULL;
+            call_cb("onOverlayUpdate", 0, 0, 0, &ret);
+            if ((int)disc_pos != k || !disc_play) { saved = -1; break; }    /* le script a cherche */
+        }
+        if (saved >= 0) disc_pos = saved;
+    } else
     if (disc_play && last_pos >= 0 && (int)disc_pos == (int)last_pos + 2 &&
         disc_pos - last_pos > step - 0.01f && disc_pos - last_pos < step + 0.01f) {
         float saved = disc_pos;
         disc_pos = (float)((int)last_pos + 1);
         g_fb = NULL;
         call_cb("onOverlayUpdate", 0, 0, 0, &ret);
+        if (dbl && disc_pos == (float)((int)last_pos + 1)) call_cb("onOverlayUpdate", 0, 0, 0, &ret);
         if (disc_pos == (float)((int)last_pos + 1) && disc_play) disc_pos = saved;   /* sinon : le script a cherche */
     }
+    /* Hypseus appelle onOverlayUpdate ~2 fois par image du disque : Freedom Fighter attend la fin d'un clip
+       de mort par "currentFrame == iFrameEnd" dans DEUX etats successifs (lvlPlayDeath puis branch07) ;
+       vue une seule fois, la 2e attente ne finissait jamais et la video deroulait tous les clips de mort
+       ("le personnage enchaine les morts"). Pour ce jeu : un tour de plus sans dessin, meme image.
+       Time Traveler (meme auteur) : fin de scene -> lvlEnd -> lvlSetup -> saut = 3 tours ; le clip de mort qui suit
+       sur le disque (tete de mort, niveau 1870) s'affichait un instant apres une action reussie. */
+    if (dbl && running) { g_fb = NULL; call_cb("onOverlayUpdate", 0, 0, 0, &ret); }
     g_fb = draw ? fb : NULL;
+    if (draw && fb) {
+        if (vsnap) {        /* image du disque telle quelle (avant zoom et superposition) */
+            for (int y = 0; y < VS_H; y++) {
+                const uint16_t *i = fb + (y * 2) * SCR_W;
+                uint16_t *o = vsnap + y * VS_W;
+                for (int x = 0; x < VS_W; x++) o[x] = i[x * 2];
+            }
+            vsnap_ok = true;
+        }
+        if (focus_on) focus_zoom(fb);
+    }
     if (running) { singe_dbg[3] = lua_gc(L, LUA_GCCOUNT, 0); singe_dbg[4] = (int32_t)glyph_bytes; singe_dbg[5] = (int32_t)(gw_arena_used() / 1024); singe_dbg[6] = (int32_t)disc_pos; }
     call_cb("onOverlayUpdate", 0, 0, 0, &ret);
     last_pos = disc_pos;
@@ -1422,7 +1850,16 @@ void singe_frame(uint16_t *fb, bool draw)
 void singe_advance(void)
 {
     ticks++;
-    if (!(ticks % 24)) spr_pal_evict(SPR_IDLE_TICKS);
+    /* images inactives liberees seulement si la place manque : sinon chaque retour au menu les
+       redecompressait (Crime Patrol 2 : ~230 ms a chaque passage dans le menu) */
+    if (!(ticks % 24) && gw_arena_total() - gw_arena_used() < 128 * 1024) spr_pal_evict(SPR_IDLE_TICKS);
+    /* place juste (Dragon's Lair / Space Ace Enhanced, FrameworkKimmy : ~320 Ko de Lua vivant) : la
+       collecte incrementale (pause 110) laissait ~30 Ko de dechets s'accumuler et une allocation de
+       Lua finissait par echouer ("not enough memory"). Etapes de collecte en plus, a chaque image. */
+    if (running && L) {
+        size_t fr = gw_arena_total() - gw_arena_used();
+        if (fr < 80 * 1024) lua_gc(L, LUA_GCSTEP, fr < 32 * 1024 ? 64 : 16);
+    }
     if (disc_play && !disc_seeked) disc_pos += disc_fps / 24.0f;
     disc_seeked = false;
 }

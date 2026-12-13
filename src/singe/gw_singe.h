@@ -13,6 +13,8 @@ void   gw_arena_add(void *mem, size_t bytes);
 size_t gw_arena_total(void);
 size_t gw_arena_used(void);
 size_t gw_arena_peak(void);
+size_t gw_arena_wpeak(void);
+void   gw_arena_wpeak_reset(void);
 void  *gw_malloc(size_t n);
 void   gw_free(void *p);
 void  *gw_realloc(void *p, size_t n);
@@ -27,6 +29,8 @@ typedef struct {
 } gwlp_info_t;
 
 bool        gwlp_open(const char *path);
+void        gwlp_suspend(void);                      /* veille : fermer le paquet (SD demontee) */
+void        gwlp_resume(void);
 uint32_t    gwlp_kind(void);
 const char *gwlp_id(void);
 const char *gwlp_script(void);
@@ -48,6 +52,8 @@ enum { SW_UP = 0, SW_LEFT = 1, SW_DOWN = 2, SW_RIGHT = 3, SW_START1 = 4, SW_STAR
 
 bool        singe_start(void);                 /* le paquet doit etre ouvert */
 bool        singe_wants_mouse(void);
+extern bool (*singe_lowmem_hook)(void);   /* Lua manque de memoire : le core rend de la place (vrai si rendu) */
+bool        singe_choose_player(void);  /* ecran MP "CHOOSE WHICH PLAYER" affiche */
 bool        singe_gun_mp(void);        /* jeu au pistolet "MP" : detente = BUTTON3 */
 double      singe_global_number(const char *name, double def);
 FILE       *gw_fopen_spare(const char *path, const char *mode);   /* fopen qui rend l'acces video gare si besoin (main.c) */

@@ -1,15 +1,26 @@
+#pragma GCC optimize ("O2")
 /* m6809.c : Motorola 6809 (jeu d'instructions documente) ecrit pour ce core.
    Temps : nombre de cycles par instruction d'apres la fiche Motorola (approche par mode). */
 #include "m6809.h"
 
-#define RD(a)     c->read(c->userdata, (uint16_t)(a))
-#define WR(a, v)  c->write(c->userdata, (uint16_t)(a), (uint8_t)(v))
+static inline __attribute__((always_inline)) uint8_t mrd(m6809 *c, uint16_t a)
+{
+    if (c->mem && (a >= c->rd_hi || a < c->rd_lo)) return c->mem[a];
+    return c->read(c->userdata, a);
+}
+static inline void mwr(m6809 *c, uint16_t a, uint8_t v)
+{
+    if (c->mem && a < c->wr_lo) { c->mem[a] = v; return; }
+    c->write(c->userdata, a, v);
+}
+#define RD(a)     mrd(c, (uint16_t)(a))
+#define WR(a, v)  mwr(c, (uint16_t)(a), (uint8_t)(v))
 #define D         ((uint16_t)((c->a << 8) | c->b))
 #define SETD(v)   do { uint16_t _v = (uint16_t)(v); c->a = (uint8_t)(_v >> 8); c->b = (uint8_t)_v; } while (0)
 
 static inline uint16_t rd16(m6809 *c, uint16_t a) { return (uint16_t)((RD(a) << 8) | RD((uint16_t)(a + 1))); }
 static inline void wr16(m6809 *c, uint16_t a, uint16_t v) { WR(a, v >> 8); WR((uint16_t)(a + 1), v); }
-static inline uint8_t fetch(m6809 *c) { return RD(c->pc++); }
+static inline __attribute__((always_inline)) uint8_t fetch(m6809 *c) { return RD(c->pc++); }
 static inline uint16_t fetch16(m6809 *c) { uint16_t v = rd16(c, c->pc); c->pc += 2; return v; }
 
 static inline void push8s(m6809 *c, uint8_t v) { c->s--; WR(c->s, v); }
@@ -18,10 +29,10 @@ static inline uint8_t pull8s(m6809 *c) { return RD(c->s++); }
 static inline uint16_t pull16s(m6809 *c) { uint16_t h = pull8s(c); return (uint16_t)((h << 8) | pull8s(c)); }
 
 /* drapeaux */
-static inline void nz8(m6809 *c, uint8_t r) { c->cc = (uint8_t)((c->cc & ~(M09_N | M09_Z)) | (r & 0x80 ? M09_N : 0) | (r ? 0 : M09_Z)); }
-static inline void nz16(m6809 *c, uint16_t r) { c->cc = (uint8_t)((c->cc & ~(M09_N | M09_Z)) | (r & 0x8000 ? M09_N : 0) | (r ? 0 : M09_Z)); }
-static inline void ld8(m6809 *c, uint8_t r) { nz8(c, r); c->cc &= (uint8_t)~M09_V; }
-static inline void ld16(m6809 *c, uint16_t r) { nz16(c, r); c->cc &= (uint8_t)~M09_V; }
+static inline __attribute__((always_inline)) void nz8(m6809 *c, uint8_t r) { c->cc = (uint8_t)((c->cc & ~(M09_N | M09_Z)) | (r & 0x80 ? M09_N : 0) | (r ? 0 : M09_Z)); }
+static inline __attribute__((always_inline)) void nz16(m6809 *c, uint16_t r) { c->cc = (uint8_t)((c->cc & ~(M09_N | M09_Z)) | (r & 0x8000 ? M09_N : 0) | (r ? 0 : M09_Z)); }
+static inline __attribute__((always_inline)) void ld8(m6809 *c, uint8_t r) { nz8(c, r); c->cc &= (uint8_t)~M09_V; }
+static inline __attribute__((always_inline)) void ld16(m6809 *c, uint16_t r) { nz16(c, r); c->cc &= (uint8_t)~M09_V; }
 
 static uint8_t add8(m6809 *c, uint8_t a, uint8_t b, int cin)
 {

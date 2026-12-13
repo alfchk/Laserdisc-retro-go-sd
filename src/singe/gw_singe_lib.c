@@ -45,11 +45,13 @@ void gw_arena_add(void *mem, size_t bytes)
 
 size_t gw_arena_total(void) { return g_arena_total; }
 
-static size_t g_used = 0, g_peak = 0;
+static size_t g_used = 0, g_peak = 0, g_wpeak = 0;   /* g_wpeak : pic depuis gw_arena_wpeak_reset() */
+extern bool (*singe_lowmem_hook)(void);
 void *gw_malloc(size_t n)
 {
     void *p = g_tlsf ? tlsf_malloc(g_tlsf, n) : NULL;
-    if (p) { g_used += tlsf_block_size(p); if (g_used > g_peak) g_peak = g_used; }
+    while (!p && g_tlsf && singe_lowmem_hook && singe_lowmem_hook()) p = tlsf_malloc(g_tlsf, n);   /* index video dense rendu, cran par cran */
+    if (p) { g_used += tlsf_block_size(p); if (g_used > g_peak) g_peak = g_used; if (g_used > g_wpeak) g_wpeak = g_used; }
     return p;
 }
 void gw_free(void *p)
@@ -66,11 +68,14 @@ void *gw_realloc(void *p, size_t n)
         g_used -= old;
         if (q) g_used += tlsf_block_size(q);
         if (g_used > g_peak) g_peak = g_used;
+        if (g_used > g_wpeak) g_wpeak = g_used;
     }
     return q;
 }
 size_t gw_arena_used(void) { return g_used; }
 size_t gw_arena_peak(void) { return g_peak; }
+size_t gw_arena_wpeak(void) { return g_wpeak; }
+void gw_arena_wpeak_reset(void) { g_wpeak = g_used; }
 
 /* ========================================================================= */
 /* Mathematiques                                                             */
@@ -232,9 +237,15 @@ void gw_norm_path(const char *in, char *out, size_t outsz)
     out[o] = 0;
 }
 
+static char pk_path[256];
+/* veille : le firmware demonte la carte SD -> fermer avant, rouvrir au reveil */
+void gwlp_suspend(void) { if (pk_f) { fclose(pk_f); pk_f = NULL; } }
+void gwlp_resume(void)  { if (!pk_f && pk_path[0]) pk_f = fopen(pk_path, "rb"); }
+
 bool gwlp_open(const char *path)
 {
     unsigned char hdr[128];
+    strncpy(pk_path, path, sizeof(pk_path) - 1); pk_path[sizeof(pk_path) - 1] = 0;
     pk_f = fopen(path, "rb");
     if (!pk_f) return false;
     if (fread(hdr, 1, 128, pk_f) != 128 || memcmp(hdr, "GWLP", 4)) goto fail;
@@ -243,8 +254,22 @@ bool gwlp_open(const char *path)
     if (ver != 1 || n == 0 || n > 4096) goto fail;
     memcpy(pk_id, hdr + 32, 31); pk_id[31] = 0;
     memcpy(pk_script, hdr + 64, 63); pk_script[63] = 0;
+    /* place des noms mesuree d'abord : les paquets "FrameworkKimmy" (DLe, SAe) ont des chemins
+       longs (singe/frameworkkimmy/overlay/...) ; l'ancienne estimation de 48 octets par nom
+       debordait -> paquet refuse -> le jeu se jouait comme un simple film */
+    size_t names_sz = 64;
+    fseek(pk_f, doff, SEEK_SET);
+    for (uint32_t i = 0; i < n; i++) {
+        unsigned char e[128];
+        if (fread(e, 1, 128, pk_f) != 128) goto fail;
+        e[95] = 0;
+        names_sz += strlen((char *)e) + 1;
+    }
+    if (names_sz > 65535) goto fail;                   /* d->name est sur 16 bits */
+    if (pk_ents) { gw_free(pk_ents); pk_ents = NULL; }
+    if (pk_names) { gw_free(pk_names); pk_names = NULL; }
     pk_ents = gw_malloc(n * sizeof(pk_ent_t));
-    pk_names = gw_malloc(n * 48 + 64);
+    pk_names = gw_malloc(names_sz);
     if (!pk_ents || !pk_names) goto fail;
     fseek(pk_f, doff, SEEK_SET);
     size_t np = 0;
@@ -254,7 +279,7 @@ bool gwlp_open(const char *path)
         pk_ent_t *d = &pk_ents[i];
         e[95] = 0;
         size_t l = strlen((char *)e);
-        if (np + l + 1 > n * 48 + 64) goto fail;
+        if (np + l + 1 > names_sz) goto fail;
         memcpy(pk_names + np, e, l + 1);
         d->name = (uint16_t)np; np += l + 1;
         d->hash = gw_hash((char *)e);
@@ -346,6 +371,30 @@ static void save_path(const char *vpath, char *out, size_t n)
 }
 
 static FILE *gw_game_fopen_raw(const char *vpath, const char *mode);
+/* Framework Singe (Time Gal) : dip_PlayStyle 1/2/3 = scenes au hasard / par paliers / carte ; l'utilisateur veut
+   l'ordre normal -> 0 dans la copie de sauvegarde du reglage (creee depuis le paquet si absente) */
+static void playstyle_fix(const char *vpath, const char *sp)
+{
+    char buf[1024];
+    size_t n = 0;
+    FILE *f = gw_fopen_spare(sp, "rb");
+    if (f) { n = fread(buf, 1, sizeof(buf) - 1, f); fclose(f); }
+    else {
+        int e = gwlp_find(vpath);
+        if (e < 0) return;
+        uint32_t sz; uint8_t *d = gwlp_load(e, &sz);
+        if (!d) return;
+        n = sz < sizeof(buf) - 1 ? sz : sizeof(buf) - 1;
+        memcpy(buf, d, n); gw_free(d);
+        if (sz >= sizeof(buf) - 1) return;
+    }
+    buf[n] = 0;
+    char *p = strstr(buf, "dip_PlayStyle = ");
+    if (!p || p[16] == '0' || p[16] < '1' || p[16] > '3') { if (!f) { FILE *w = gw_fopen_spare(sp, "wb"); if (w) { fwrite(buf, 1, n, w); fclose(w); } } return; }
+    p[16] = '0';
+    FILE *w = gw_fopen_spare(sp, "wb");
+    if (w) { fwrite(buf, 1, n, w); fclose(w); }
+}
 FILE *gw_game_fopen(const char *vpath, const char *mode)
 {
     FS_T0;
@@ -366,6 +415,8 @@ static FILE *gw_game_fopen_raw(const char *vpath, const char *mode)
     }
     save_path(vpath, sp, sizeof(sp));
     if (mode[0] == 'r') {
+        size_t vl = strlen(vpath);
+        if (vl >= 8 && !strcmp(vpath + vl - 8, "game.cfg")) playstyle_fix(vpath, sp);
         FILE *f = gw_fopen_spare(sp, mode);
         if (f) return f;
         int e = gwlp_find(vpath);
@@ -739,6 +790,118 @@ static int lfs_attributes(lua_State *L)
 }
 static const luaL_Reg lfslib[] = { {"dir", lfs_dir}, {"attributes", lfs_attributes}, {NULL, NULL} };
 
+/* ---- md5 (module "md5" d'Hypseus, d'apres la bibliotheque md5 de Kepler, licence MIT) ----
+   Captain Power (Widge) : require("md5") puis md5.decrypt(contenu de captainpower.ram, cle) et
+   md5.hexsum(clair) pour valider ses fichiers ("VALIDATION FAILED. QUITTING GAME" sinon).
+   MD5 = RFC 1321, ecrit pour ce core. decrypt : octet 0 = longueur du sel, sel, puis blocs de 16 octets
+   XOR md5(bloc courant .. cle) ; le bloc courant devient le chiffre lu. */
+typedef struct { uint32_t a, b, c, d; uint64_t n; uint8_t buf[64]; } md5_ctx;
+static const uint32_t md5_k[64] = {
+    0xd76aa478,0xe8c7b756,0x242070db,0xc1bdceee,0xf57c0faf,0x4787c62a,0xa8304613,0xfd469501,
+    0x698098d8,0x8b44f7af,0xffff5bb1,0x895cd7be,0x6b901122,0xfd987193,0xa679438e,0x49b40821,
+    0xf61e2562,0xc040b340,0x265e5a51,0xe9b6c7aa,0xd62f105d,0x02441453,0xd8a1e681,0xe7d3fbc8,
+    0x21e1cde6,0xc33707d6,0xf4d50d87,0x455a14ed,0xa9e3e905,0xfcefa3f8,0x676f02d9,0x8d2a4c8a,
+    0xfffa3942,0x8771f681,0x6d9d6122,0xfde5380c,0xa4beea44,0x4bdecfa9,0xf6bb4b60,0xbebfbc70,
+    0x289b7ec6,0xeaa127fa,0xd4ef3085,0x04881d05,0xd9d4d039,0xe6db99e5,0x1fa27cf8,0xc4ac5665,
+    0xf4292244,0x432aff97,0xab9423a7,0xfc93a039,0x655b59c3,0x8f0ccc92,0xffeff47d,0x85845dd1,
+    0x6fa87e4f,0xfe2ce6e0,0xa3014314,0x4e0811a1,0xf7537e82,0xbd3af235,0x2ad7d2bb,0xeb86d391 };
+static const uint8_t md5_r[16] = { 7, 12, 17, 22, 5, 9, 14, 20, 4, 11, 16, 23, 6, 10, 15, 21 };
+static void md5_block(md5_ctx *c, const uint8_t *p)
+{
+    uint32_t w[16], a = c->a, b = c->b, cc = c->c, d = c->d;
+    for (int i = 0; i < 16; i++) w[i] = p[i * 4] | p[i * 4 + 1] << 8 | p[i * 4 + 2] << 16 | (uint32_t)p[i * 4 + 3] << 24;
+    for (int i = 0; i < 64; i++) {
+        uint32_t f; int g;
+        if (i < 16)      { f = (b & cc) | (~b & d); g = i; }
+        else if (i < 32) { f = (d & b) | (~d & cc); g = (5 * i + 1) & 15; }
+        else if (i < 48) { f = b ^ cc ^ d;          g = (3 * i + 5) & 15; }
+        else             { f = cc ^ (b | ~d);       g = (7 * i) & 15; }
+        uint32_t t = d; d = cc; cc = b;
+        uint32_t x = a + f + md5_k[i] + w[g];
+        int r = md5_r[(i >> 4) * 4 + (i & 3)];
+        b = b + ((x << r) | (x >> (32 - r)));
+        a = t;
+    }
+    c->a += a; c->b += b; c->c += cc; c->d += d;
+}
+static void md5_init(md5_ctx *c) { c->a = 0x67452301; c->b = 0xefcdab89; c->c = 0x98badcfe; c->d = 0x10325476; c->n = 0; }
+static void md5_add(md5_ctx *c, const uint8_t *p, size_t n)
+{
+    while (n--) { c->buf[c->n++ & 63] = *p++; if (!(c->n & 63)) md5_block(c, c->buf); }
+}
+static void md5_end(md5_ctx *c, uint8_t out[16])
+{
+    uint64_t bits = c->n * 8;
+    uint8_t z = 0x80;
+    md5_add(c, &z, 1); z = 0;
+    while ((c->n & 63) != 56) md5_add(c, &z, 1);
+    for (int i = 0; i < 8; i++) { z = (uint8_t)(bits >> (8 * i)); md5_add(c, &z, 1); }
+    uint32_t v[4] = { c->a, c->b, c->c, c->d };
+    for (int i = 0; i < 16; i++) out[i] = (uint8_t)(v[i >> 2] >> (8 * (i & 3)));
+}
+static void md5_mem(const void *p, size_t n, uint8_t out[16]) { md5_ctx c; md5_init(&c); md5_add(&c, p, n); md5_end(&c, out); }
+void gw_md5_hex(const void *p, size_t n, char out[33])
+{
+    uint8_t h[16]; static const char hx[] = "0123456789abcdef";
+    md5_mem(p, n, h);
+    for (int i = 0; i < 16; i++) { out[i * 2] = hx[h[i] >> 4]; out[i * 2 + 1] = hx[h[i] & 15]; }
+    out[32] = 0;
+}
+static int md5_sum(lua_State *L)
+{
+    size_t n; const char *s = luaL_checklstring(L, 1, &n); uint8_t h[16];
+    md5_mem(s, n, h); lua_pushlstring(L, (const char *)h, 16); return 1;
+}
+static int md5_hex(lua_State *L)
+{
+    size_t n; const char *s = luaL_checklstring(L, 1, &n); uint8_t h[16]; char x[33];
+    md5_mem(s, n, h);
+    for (int i = 0; i < 16; i++) { static const char hx[] = "0123456789abcdef"; x[i * 2] = hx[h[i] >> 4]; x[i * 2 + 1] = hx[h[i] & 15]; }
+    lua_pushlstring(L, x, 32); return 1;
+}
+#define MD5_MAXKEY 256
+static int md5_stream(lua_State *L, const char *in, size_t n, const char *seed, size_t lseed, bool dec)
+{
+    size_t lkey; const char *key = luaL_checklstring(L, 2, &lkey);
+    if (lkey > MD5_MAXKEY || lseed > 16) return luaL_error(L, "md5: bad key/seed");
+    char block[16 + MD5_MAXKEY];
+    memset(block, 0, 16); memcpy(block, seed, lseed); memcpy(block + 16, key, lkey);
+    luaL_Buffer b; luaL_buffinit(L, &b);
+    while (n > 0) {
+        uint8_t code[16]; size_t i;
+        md5_mem(block, 16 + lkey, code);
+        for (i = 0; i < 16 && n > 0; i++, n--) code[i] ^= (uint8_t)*in++;
+        luaL_addlstring(&b, (const char *)code, i);
+        memcpy(block, dec ? in - i : (const char *)code, i);
+    }
+    luaL_pushresult(&b);
+    return 1;
+}
+__attribute__((weak)) void gw_md5_key_hook(const char *k, size_t n) { (void)k; (void)n; }   /* banc PC */
+static int md5_decrypt(lua_State *L)
+{
+    size_t n; const char *c = luaL_checklstring(L, 1, &n);
+    { size_t kn; const char *k = luaL_checklstring(L, 2, &kn); gw_md5_key_hook(k, kn); }
+    size_t ls = n ? (uint8_t)c[0] : 0;
+    if (!n || n < ls + 1 || ls > 16) { lua_pushnil(L); lua_pushboolean(L, 0); return 2; }
+    md5_stream(L, c + 1 + ls, n - 1 - ls, c + 1, ls, true);
+    lua_pushboolean(L, 1);      /* Captain Power lit 2 valeurs : clair, succes */
+    return 2;
+}
+static int md5_crypt(lua_State *L)
+{
+    size_t n; const char *m = luaL_checklstring(L, 1, &n);
+    size_t ls; const char *seed = luaL_optlstring(L, 3, "gw-laserdisc", &ls);
+    if (ls > 16) ls = 16;
+    char h = (char)ls;
+    lua_pushlstring(L, &h, 1); lua_pushlstring(L, seed, ls);
+    md5_stream(L, m, n, seed, ls, false);
+    lua_concat(L, 3);
+    return 1;
+}
+static const luaL_Reg md5lib[] = { {"sum", md5_sum}, {"sumhexa", md5_hex}, {"hexsum", md5_hex},
+                                   {"crypt", md5_crypt}, {"decrypt", md5_decrypt}, {NULL, NULL} };
+
 /* ---- require (paquets prechargés uniquement) ---- */
 static int ll_require(lua_State *L)
 {
@@ -770,6 +933,8 @@ void gw_lua_open_libs(lua_State *L)
     lua_newtable(L);                                    /* loaded */
     luaL_register(L, "lfs", lfslib);                    /* cree aussi la globale lfs */
     lua_setfield(L, -2, "lfs");
+    luaL_register(L, "md5", md5lib);                    /* module md5 d'Hypseus (Captain Power) */
+    lua_setfield(L, -2, "md5");
     lua_setfield(L, -2, "loaded");
     lua_setglobal(L, "package");
     lua_register(L, "require", ll_require);

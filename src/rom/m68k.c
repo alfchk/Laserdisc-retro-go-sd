@@ -1,3 +1,4 @@
+#pragma GCC optimize ("O2")
 /* m68k.c : interpreteur Motorola 68000 (jeu d'instructions complet du 68000, cycles approches :
    4 par acces mot au bus + supplements des instructions longues). Ecrit pour ce core. */
 #include <string.h>
@@ -6,7 +7,13 @@
 #define AM 0x00FFFFFFu
 typedef m68k C;
 
-static inline uint16_t r16(C *c, uint32_t a) { c->cyc += 4; return c->rd16(c->user, a & AM & ~1u); }
+static inline uint16_t r16(C *c, uint32_t a)
+{
+    c->cyc += 4;
+    a &= AM & ~1u;
+    if (a < c->rom_size) return (uint16_t)((c->rom[a] << 8) | c->rom[a + 1]);
+    return c->rd16(c->user, a);
+}
 static inline uint8_t  r8(C *c, uint32_t a)  { c->cyc += 4; return c->rd8(c->user, a & AM); }
 static inline uint32_t r32(C *c, uint32_t a) { uint32_t h = r16(c, a); return (h << 16) | r16(c, a + 2); }
 static inline void w16(C *c, uint32_t a, uint16_t v) { c->cyc += 4; c->wr16(c->user, a & AM & ~1u, v); }
