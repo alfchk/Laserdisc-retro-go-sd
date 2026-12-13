@@ -71,82 +71,82 @@ Only laserdisc games are listed: VHS games (Action Max, Captain Power, Video Dri
 
 | Game | ID | Year | Manufacturer | Hardware / type | Dump | Status | Notes |
 |---|---|---|---|---|---|---|---|
+| Albegas / Cybernaut | albegas | 1983 | Sega | Not dumped | ? | Not dumped | prototype / disc not found |
+| Astron Belt | astron | 1983 | Sega | Sega, Z80 + Pioneer LD-V1000 | yes | Playable | sound effects synthesized (no samples) |
+| Atomic Castle | atomiccastle | 1984 | Laserdisc Computer Systems | Not dumped | ? | Not dumped | prototype / disc not found |
+| Attack of the Zolgear | zolgear | 1994 | Namco | Video only | ? | Video only | no emulator known |
+| Badlands | badlands | 1984 | Konami | Konami, 6809 + LD-V1000 | yes | Playable |  |
+| Battlestar Galactica | bsg | 1984 | Atari | Not dumped | ? | Not dumped | prototype / disc not found |
+| Begas Battle | bega | 1983 | Data East | Data East, 2 x 6502 | yes | Playable | hold A to fire |
+| Captain Zapp | captainzapp | 1985 | Universal | Not dumped | ? | Not dumped | prototype / disc not found |
+| Casino Strip | casinostrip | 1984 | Status Games | Video only | ? | Video only | no emulator known |
+| Chantzes Stone | chantze | 1985 | unreleased arcade prototype (Cashing Stone) | Singe | yes | Playable |  |
+| Cliff Hanger | cliff | 1983 | Stern | Stern, Z80 + Pioneer PR-8210 | yes | Playable |  |
+| Cobra Command | cobra | 1984 | Data East | Data East (cobraab set: Sega/Hitachi board) | yes | Playable | cobraab ROM set |
+| Cops | cops | 1994 | Atari Games / Nova | Singe | yes | Playable | light-gun and driving scenes; the CD music is included in the Singe pack |
+| Cosmos Circuit | cosmoscircuit | 1984 | Taito | Not dumped | ? | Not dumped | prototype / disc not found |
+| Crime Patrol | crimepatrol | 1993 | American Laser Games | Singe | yes | Playable | light-gun game |
+| Crime Patrol 2 - Drug Wars | drugwars | 1993 | American Laser Games | Singe | yes | Playable | light-gun game |
+| Cube Quest | cubeqst | 1983 | Simutrek | Simutrek, 68000 + bit-slice CPUs | yes | Playable | FM sound; in the busiest tunnels the 3D graphics update less often than the video |
 | Dragons Lair | lair | 1983 | Cinematronics | Cinematronics, Z80 | yes | Playable | boots with the RAM test / diagnostic screens like the arcade |
 | Dragons Lair (Atari Europe) | laireuro | 1983 | Atari / Cinematronics | Atari Europe board | yes | Not emulated | European hardware |
 | Dragons Lair (Enhancement v1.1) | dle11 | 2000 | Dave Hallock (hack) | Cinematronics, Z80 | yes | Playable | same driver as Dragon's Lair |
 | Dragons Lair (Enhancement v2.0) | dle20 | 2004 | Dave Hallock (hack) | Cinematronics, Z80 | yes | Playable | same driver as Dragon's Lair |
 | Dragons Lair (Enhancement v2.1) | dle21 | 2008 | Dave Hallock (hack) | Cinematronics, Z80 | yes | Playable | same driver as Dragon's Lair |
+| Dragons Lair II - Time Warp | lair2 | 1991 | Leland | Leland, 8088 + Sony LDP-1450 | yes | Playable | LDP-1450 text overlay shown |
+| Eon and the Time Tunnel | eon | 1983 | Laserdisc Computer Systems | Not dumped | ? | Not dumped | prototype / disc not found |
+| Eshs Aurunmilla | esh | 1984 | Funai / Gakken | Funai, Z80 + LD-V1000 | yes | Playable | video must start at disc frame 0 |
+| Fast Draw Showdown | fastdraw | 1995 | American Laser Games | Singe | yes | Playable | hold B to holster, release at DRAW, fire with A |
+| Firefox | firefox | 1984 | Atari | Atari, 6809 + Philips VP-931 | yes | Playable | TMS5220 speech emulated; A/B/X/START2 = the 4 stick buttons |
+| Freedom Fighter | freedomfighter | 1987 | Millennium Games | Singe | yes | Playable | aim with the D-pad, A = fire |
+| Galaxy Ranger | galaxy | 1983 | Bally Midway / Sega | Sega, Z80 + LD-V1000 | yes | Playable | sound effects synthesized |
+| Gallaghers Gallery | gallagher | 1992 | American Laser Games | Singe | yes | Playable | light-gun game |
+| Genma Taisen | genmataisen | 1983 | Data East | Not dumped | ? | Not dumped | prototype / disc not found |
+| Goal to Go | gtg | 1983 | Stern | Stern | partial | Not emulated |  |
+| Gold Medal with Bruce Jenner | goldmedal | 1984 | Stern | Not dumped | ? | Not dumped | prototype / disc not found |
+| GP World | gpworld | 1984 | Sega | Sega, Z80 + LD-V1000 (multi-speed) | yes | Playable | sound effects synthesized; rival cars may drift slightly off the road |
+| Inter Stellar Zangus (Laser Fantasy vol. 2) | istellar2 | 1984 | Funai / Gakken | Funai | ? | Not emulated |  |
+| Interstellar | interstellar | 1983 | Funai | Funai, Z80 | yes | Playable |  |
+| Laser Grand Prix | lgp | 1983 | Taito | Taito | partial | Not emulated |  |
+| LD Mahjong 4 Shabon-Dama | ldmahjong4 | 1990 | Nichibutsu | Video only | ? | Video only | no emulator known |
+| M.A.C.H. 3 | mach3 | 1983 | Mylstar | Gottlieb, 8088 + PR-8210 | yes | Playable | SP0250 speech not emulated |
+| Mad Dog II The Lost Gold | maddog2 | 1992 | American Laser Games | Singe | yes | Playable | light-gun game |
+| Mad Dog McCree | maddog | 1990 | American Laser Games | Singe | yes | Playable | light-gun game: D-pad = sight, A = fire, B = reload |
+| Marbella Vice | marbvice | 1994 | Picmatic | Singe | yes | Playable | light-gun game |
+| Max Mile | maxmile | 1984 | Konami | Not dumped | ? | Not dumped | prototype / disc not found |
+| NFL Football | nflfoot | 1983 | Bally Midway | Video only | ? | Video only | no emulator known |
+| Ninja Hayate | hayate | 1984 | Taito | Singe | yes | Playable | Singe 1 version recommended (Framework version is memory heavy) |
+| Pitchman | pitchman | 1983 | Laserdisc Computer Systems | Not dumped | ? | Not dumped | prototype / disc not found |
+| Platoon | platoon | 1995 | Nova | Singe | yes | Playable | light-gun game |
+| Project Dragoon | gal3 | 1990 | Namco | Namco | partial | Not emulated |  |
+| Quarter Horse | quarterh | 1983 | Electro-Sport | Video only | ? | Video only | no emulator known |
+| Revelations | revlatns | 1991 | Nova Productions | Nova | ? | Not emulated |  |
+| Road Blaster | roadblaster | 1985 | Data East | Data East, 2 x 6502 + Sony | yes | Playable |  |
+| Road Runner (laserdisc) | roadrunnerld | 1984 | Atari | Not dumped | ? | Not dumped | prototype / disc not found |
+| Shootout at Old Tucson | oldtucson | 1994 | American Laser Games | Not dumped | ? | Not dumped | prototype / disc not found |
 | Space Ace | ace | 1983 | Cinematronics | Cinematronics, Z80 | yes | Playable | boots like the arcade |
 | Space Ace (Atari Europe) | aceeuro | 1984 | Atari / Cinematronics | Atari Europe board | yes | Not emulated | European hardware |
 | Space Ace (Enhancement) | sae | 2005 | Dave Hallock (hack) | Cinematronics, Z80 | yes | Playable |  |
 | Space Ace 91 | ace91 | 1991 | Leland | Leland, 8088 + Sony LDP-1450 | yes | Playable |  |
-| Dragons Lair II - Time Warp | lair2 | 1991 | Leland | Leland, 8088 + Sony LDP-1450 | yes | Playable | LDP-1450 text overlay shown |
-| Astron Belt | astron | 1983 | Sega | Sega, Z80 + Pioneer LD-V1000 | yes | Playable | sound effects synthesized (no samples) |
-| Galaxy Ranger | galaxy | 1983 | Bally Midway / Sega | Sega, Z80 + LD-V1000 | yes | Playable | sound effects synthesized |
-| Star Blazer | blazer | 1983 | Sega | Sega, Z80 + LD-V1000 | yes | Playable | needs a video containing disc frames 600-999 |
-| GP World | gpworld | 1984 | Sega | Sega, Z80 + LD-V1000 (multi-speed) | yes | Playable | sound effects synthesized; rival cars may drift slightly off the road |
-| Albegas / Cybernaut | albegas | 1983 | Sega | Not dumped | ? | Not dumped | prototype / disc not found |
-| Time Traveler | timetrav | 1991 | Virtual Image / Sega | Singe | yes | Playable | Singe version |
-| Begas Battle | bega | 1983 | Data East | Data East, 2 x 6502 | yes | Playable | hold A to fire |
-| Cobra Command | cobra | 1984 | Data East | Data East (cobraab set: Sega/Hitachi board) | yes | Playable | cobraab ROM set |
-| Thunder Storm | thunderstorm | 1984 | Data East | Video only | ? | Video only | no emulator known |
-| Road Blaster | roadblaster | 1985 | Data East | Data East, 2 x 6502 + Sony | yes | Playable |  |
-| Genma Taisen | genmataisen | 1983 | Data East | Not dumped | ? | Not dumped | prototype / disc not found |
-| Badlands | badlands | 1984 | Konami | Konami, 6809 + LD-V1000 | yes | Playable |  |
-| Max Mile | maxmile | 1984 | Konami | Not dumped | ? | Not dumped | prototype / disc not found |
-| Laser Grand Prix | lgp | 1983 | Taito | Taito | partial | Not emulated |  |
-| Cosmos Circuit | cosmoscircuit | 1984 | Taito | Not dumped | ? | Not dumped | prototype / disc not found |
-| Ninja Hayate | hayate | 1984 | Taito | Singe | yes | Playable | Singe 1 version recommended (Framework version is memory heavy) |
-| Time Gal | timegal | 1985 | Taito | Singe | yes | Playable | Singe 1 version recommended |
 | Space Battleship Yamato | starblazers | 1985 | Taito | Singe | yes | Playable | level choice with the sight and A |
-| Eshs Aurunmilla | esh | 1984 | Funai / Gakken | Funai, Z80 + LD-V1000 | yes | Playable | video must start at disc frame 0 |
-| Interstellar | interstellar | 1983 | Funai | Funai, Z80 | yes | Playable |  |
-| Super Don Quix-ote | sdq | 1984 | Universal | Universal, Z80 | yes | Playable |  |
-| Top Gear | topgear | 1984 | Universal | Not dumped | ? | Not dumped | prototype / disc not found |
-| Captain Zapp | captainzapp | 1985 | Universal | Not dumped | ? | Not dumped | prototype / disc not found |
-| Cliff Hanger | cliff | 1983 | Stern | Stern, Z80 + Pioneer PR-8210 | yes | Playable |  |
-| Goal to Go | gtg | 1983 | Stern | Stern | partial | Not emulated |  |
-| Gold Medal with Bruce Jenner | goldmedal | 1984 | Stern | Not dumped | ? | Not dumped | prototype / disc not found |
-| M.A.C.H. 3 | mach3 | 1983 | Mylstar | Gottlieb, 8088 + PR-8210 | yes | Playable | SP0250 speech not emulated |
-| Us vs. Them | uvt | 1984 | Mylstar | Gottlieb, 8088 + PR-8210 | yes | Playable | SP0250 speech not emulated |
-| Star Rider | starrider | 1983 | Williams | Williams | partial | Not emulated |  |
-| Firefox | firefox | 1984 | Atari | Atari, 6809 + Philips VP-931 | yes | Playable | TMS5220 speech emulated; A/B/X/START2 = the 4 stick buttons |
-| Battlestar Galactica | bsg | 1984 | Atari | Not dumped | ? | Not dumped | prototype / disc not found |
-| Road Runner (laserdisc) | roadrunnerld | 1984 | Atari | Not dumped | ? | Not dumped | prototype / disc not found |
-| Cube Quest | cubeqst | 1983 | Simutrek | Simutrek, 68000 + bit-slice CPUs | yes | Playable | FM sound; in the busiest tunnels the 3D graphics update less often than the video |
-| Thayers Quest | tq | 1984 | RDI Video Systems | RDI, Z80 + COP421 + LD-V1000 | yes | Playable | speech: `tqvoice.bin` made by `tools/tq_voice.py` (Windows voice), English subtitles; D-pad = choice keys 1-4, B = keyboard |
-| Quarter Horse | quarterh | 1983 | Electro-Sport | Video only | ? | Video only | no emulator known |
-| Casino Strip | casinostrip | 1984 | Status Games | Video only | ? | Video only | no emulator known |
-| NFL Football | nflfoot | 1983 | Bally Midway | Video only | ? | Video only | no emulator known |
-| Vision Quest | visnqust | 1992 | Kramer Manufacturing / Nova | Kramer / Nova | ? | Not emulated |  |
-| Atomic Castle | atomiccastle | 1984 | Laserdisc Computer Systems | Not dumped | ? | Not dumped | prototype / disc not found |
-| Eon and the Time Tunnel | eon | 1983 | Laserdisc Computer Systems | Not dumped | ? | Not dumped | prototype / disc not found |
-| Pitchman | pitchman | 1983 | Laserdisc Computer Systems | Not dumped | ? | Not dumped | prototype / disc not found |
-| The Spectre Files - Deathstalker | spectrefiles | 1987 | Midway | Not dumped | ? | Not dumped | prototype / disc not found |
-| Freedom Fighter | freedomfighter | 1987 | Millennium Games | Singe | yes | Playable | aim with the D-pad, A = fire |
-| Revelations | revlatns | 1991 | Nova Productions | Nova | ? | Not emulated |  |
-| Inter Stellar Zangus (Laser Fantasy vol. 2) | istellar2 | 1984 | Funai / Gakken | Funai | ? | Not emulated |  |
-| Project Dragoon | gal3 | 1990 | Namco | Namco | partial | Not emulated |  |
-| Attack of the Zolgear | zolgear | 1994 | Namco | Video only | ? | Video only | no emulator known |
-| LD Mahjong 4 Shabon-Dama | ldmahjong4 | 1990 | Nichibutsu | Video only | ? | Video only | no emulator known |
-| Mad Dog McCree | maddog | 1990 | American Laser Games | Singe | yes | Playable | light-gun game: D-pad = sight, A = fire, B = reload |
-| Who Shot Johnny Rock | johnnyrock | 1991 | American Laser Games | Singe | yes | Playable | light-gun game |
-| Mad Dog II The Lost Gold | maddog2 | 1992 | American Laser Games | Singe | yes | Playable | light-gun game |
 | Space Pirates | spacepirates | 1992 | American Laser Games | Singe | yes | Playable | light-gun game |
-| Gallaghers Gallery | gallagher | 1992 | American Laser Games | Singe | yes | Playable | light-gun game |
-| Crime Patrol | crimepatrol | 1993 | American Laser Games | Singe | yes | Playable | light-gun game |
-| Crime Patrol 2 - Drug Wars | drugwars | 1993 | American Laser Games | Singe | yes | Playable | light-gun game |
-| The Last Bounty Hunter | lbh | 1994 | American Laser Games | Singe | yes | Playable | light-gun game; memory is tight |
-| Fast Draw Showdown | fastdraw | 1995 | American Laser Games | Singe | yes | Playable | hold B to holster, release at DRAW, fire with A |
-| Shootout at Old Tucson | oldtucson | 1994 | American Laser Games | Not dumped | ? | Not dumped | prototype / disc not found |
-| Cops | cops | 1994 | Atari Games / Nova | Singe | yes | Playable | light-gun and driving scenes; the CD music is included in the Singe pack |
-| Platoon | platoon | 1995 | Nova | Singe | yes | Playable | light-gun game |
+| Star Blazer | blazer | 1983 | Sega | Sega, Z80 + LD-V1000 | yes | Playable | needs a video containing disc frames 600-999 |
+| Star Rider | starrider | 1983 | Williams | Williams | partial | Not emulated |  |
 | Street Viper | streetviper | 1994 | Nova | Video only | ? | Video only | no emulator known |
-| Marbella Vice | marbvice | 1994 | Picmatic | Singe | yes | Playable | light-gun game |
+| Super Don Quix-ote | sdq | 1984 | Universal | Universal, Z80 | yes | Playable |  |
+| Thayers Quest | tq | 1984 | RDI Video Systems | RDI, Z80 + COP421 + LD-V1000 | yes | Playable | speech: `tqvoice.bin` made by `tools/tq_voice.py` (Windows voice), English subtitles; D-pad = choice keys 1-4, B = keyboard |
+| The Last Bounty Hunter | lbh | 1994 | American Laser Games | Singe | yes | Playable | light-gun game; memory is tight |
+| The Spectre Files - Deathstalker | spectrefiles | 1987 | Midway | Not dumped | ? | Not dumped | prototype / disc not found |
+| Thunder Storm | thunderstorm | 1984 | Data East | Video only | ? | Video only | no emulator known |
 | Tierras Salvajes | tierras | 1995 | Picmatic | Singe | yes | Playable | light-gun game |
-| Zorton Brothers | zorton | 1993 | Web Picmatic | Picmatic | ? | Not emulated |  |
-| Chantzes Stone | chantze | 1985 | unreleased arcade prototype (Cashing Stone) | Singe | yes | Playable |  |
+| Time Gal | timegal | 1985 | Taito | Singe | yes | Playable | Singe 1 version recommended |
+| Time Traveler | timetrav | 1991 | Virtual Image / Sega | Singe | yes | Playable | Singe version |
+| Top Gear | topgear | 1984 | Universal | Not dumped | ? | Not dumped | prototype / disc not found |
 | Triad Stone | triad | 1995 | Pioneer LaserActive MegaLD (also Strahl, 3DO/Saturn) | Singe | yes | Playable |  |
+| Us vs. Them | uvt | 1984 | Mylstar | Gottlieb, 8088 + PR-8210 | yes | Playable | SP0250 speech not emulated |
+| Vision Quest | visnqust | 1992 | Kramer Manufacturing / Nova | Kramer / Nova | ? | Not emulated |  |
+| Who Shot Johnny Rock | johnnyrock | 1991 | American Laser Games | Singe | yes | Playable | light-gun game |
+| Zorton Brothers | zorton | 1993 | Web Picmatic | Picmatic | ? | Not emulated |  |
 
 ---
 
